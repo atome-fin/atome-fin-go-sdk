@@ -2,7 +2,6 @@ package payment
 
 import (
 	"context"
-	"errors"
 
 	"github.com/atome-fin/atome-fin-go-sdk/atomefin"
 )
@@ -22,9 +21,9 @@ type AuthRequest struct {
 	// TotalAmount is the order total in minor units.
 	// MUST equal the sum of SubOrders[].Amount.
 	TotalAmount atomefin.Amount `json:"totalAmount"`
-	// PeriodType is the installment tenor: one of 1, 3, 6, 9, 12.
-	// (Q16 covers whether the set is fixed; we keep the type plain int
-	// to round-trip values the partner adds before the SDK does.)
+	// PeriodType is the order-level installment tenor: one of
+	// 1, 3, 6, 9, 12. It is the only tenor source; a sub-order
+	// periodType, when sent, must equal it.
 	PeriodType int `json:"periodType"`
 	// SubOrders is the list of line items. Required, non-empty.
 	SubOrders []SubOrder `json:"subOrders"`
@@ -96,7 +95,8 @@ type AuthorizationData struct {
 //   - (nil, *atomefin.APIError) on HTTP 4xx/5xx after retries.
 //   - (nil, *atomefin.TransportError) on transport / serialisation
 //     failure; (nil, *atomefin.SignatureError) on signing failure;
-//     (nil, *atomefin.ValidationError) on client-side rejection.
+//     (nil, *atomefin.ValidationError) on a nil request or unusable
+//     client configuration. Request fields are not validated.
 func (s *Service) Auth(ctx context.Context, req *AuthRequest) (*AuthResponse, error) {
 	if err := s.checkConfigured(); err != nil {
 		return nil, err
@@ -107,10 +107,6 @@ func (s *Service) Auth(ctx context.Context, req *AuthRequest) (*AuthResponse, er
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validateAuthRequest(req); err != nil {
-		return nil, err
-	}
-
 	opts := []atomefin.DoSignedOption{}
 	if req.Sessionid != "" {
 		opts = append(opts, atomefin.WithRequestHeader("sessionid", req.Sessionid))
@@ -162,10 +158,13 @@ func (s *Service) AuthPollUntilTerminal(ctx context.Context, req *AuthRequest, o
 	)
 }
 
-// validateAuthRequest is the small client-side guard — server-level
-// validation still rules. We surface the most common partner mistakes
-// (empty required fields, sub-order sum mismatch, sessionid too long)
-// before paying the network cost.
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
+
 func validateAuthRequest(req *AuthRequest) error {
 	if req.RequestID == "" {
 		return &atomefin.ValidationError{Field: "requestId", Message: "must be non-empty (use a partner-stable idempotency key)"}
@@ -215,11 +214,9 @@ func validateAuthRequest(req *AuthRequest) error {
 	}
 	if req.ExtendInfo.DeviceInfo != nil {
 		p := req.ExtendInfo.DeviceInfo.Platform
-		if p != "" && !p.IsValid() {
-			// Forward-compat: do not block on unknown values, but
-			// surface them in tests and logs.
-			_ = errors.New("unknown platform")
-		}
+		// Forward-compat: unknown platform values are transmitted
+		// verbatim and never blocked client-side.
+		_ = p
 	}
 	return nil
 }

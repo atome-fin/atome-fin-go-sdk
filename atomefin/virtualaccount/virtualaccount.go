@@ -152,9 +152,6 @@ func (s *Service) GetOrCreate(ctx context.Context, req *VirtualAccountRequest) (
 	if req == nil {
 		return nil, &atomefin.ValidationError{Field: "request", Message: "nil VirtualAccountRequest"}
 	}
-	if err := validateVirtualAccountRequest(req); err != nil {
-		return nil, err
-	}
 	body, err := atomefin.MarshalSigning(req)
 	if err != nil {
 		return nil, &atomefin.SignatureError{Reason: "marshal", Err: err}
@@ -173,6 +170,13 @@ func (s *Service) GetOrCreate(ctx context.Context, req *VirtualAccountRequest) (
 	}
 	return &out, nil
 }
+
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
 
 func validateVirtualAccountRequest(req *VirtualAccountRequest) error {
 	if req.ExternalReferenceUID == "" {

@@ -509,6 +509,9 @@ type PaymentInformation struct {
 }
 
 // OCRResult is the OCR-extracted fields from the ID document photo.
+// Per 2026-12-02, OCRReligion, OCRGender, OCRProvince, OCRCity,
+// OCRDistrict, JobType, OCRMaritalStatus, ManuallyRt, and ManuallyRw
+// are optional; format checks still apply when a value is sent.
 type OCRResult struct {
 	IDNumber            string `json:"idNumber"`
 	FullName            string `json:"fullName"`

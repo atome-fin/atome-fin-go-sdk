@@ -134,28 +134,28 @@ func TestService_Auth_AutoMintsRequestID(t *testing.T) {
 	}
 }
 
-func TestService_Auth_ValidationRejectsZeroSum(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
+func TestService_Auth_PassesAmountMismatchThrough(t *testing.T) {
+	var gotBody string
+	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok","data":{"status":"SUCCESS"}}`))
+	})))
 	svc := payment.New(c)
 
 	req := &payment.AuthRequest{
 		ExternalReferenceUID: "u-1",
 		TotalAmount:          1000,
 		PeriodType:           1,
-		SubOrders: func() []payment.SubOrder {
-			so := specSampleSubOrder(999)
-			return []payment.SubOrder{so}
-		}(),
-		ExtendInfo: specSampleRequestExtendInfo(),
-		Sessionid:  "s",
+		SubOrders:            []payment.SubOrder{specSampleSubOrder(999)},
+		ExtendInfo:           specSampleRequestExtendInfo(),
+		Sessionid:            "s",
 	}
-	_, err := svc.Auth(context.Background(), req)
-	var ve *atomefin.ValidationError
-	if !errors.As(err, &ve) {
-		t.Fatalf("err = %v; want ValidationError", err)
+	if _, err := svc.Auth(context.Background(), req); err != nil {
+		t.Fatalf("Auth: %v; want pass-through", err)
 	}
-	if !strings.Contains(ve.Error(), "totalAmount") {
-		t.Errorf("expected totalAmount mismatch error, got %v", ve)
+	if !strings.Contains(gotBody, `"totalAmount":1000`) || !strings.Contains(gotBody, `"amount":999`) {
+		t.Errorf("body did not preserve mismatched amounts: %s", gotBody)
 	}
 }
 

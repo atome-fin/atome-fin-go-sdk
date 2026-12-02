@@ -41,11 +41,8 @@
 // needed); v0.2 bill ships a separate OverdueStatus enum with
 // different values.
 //
-// # Validator policy
+// # Validation policy
 //
-// Per V0.2_DESIGN.md §5: requestId / externalReferenceUid non-empty,
-// requestId max length 64, externalReferenceUid max length 64,
-// repaymentAmount > 0, repaymentApplyTime > 0 (Unix-ms; partner-spec
-// silent on TZ — Q11). Validators run before signing/network so a
-// partner sees the rejection without paying a round-trip.
+// The SDK serializes request fields verbatim and leaves non-empty,
+// length, amount, timestamp, and enum checks to the gateway.
 package repayment

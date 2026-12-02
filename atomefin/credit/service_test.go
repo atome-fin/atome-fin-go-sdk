@@ -215,12 +215,18 @@ func TestService_QueryResult_Success(t *testing.T) {
 	}
 }
 
-func TestService_QueryResult_RejectsEmptyUID(t *testing.T) {
+func TestService_QueryResult_PassesEmptyUIDThrough(t *testing.T) {
+	var gotQuery string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on empty uid")
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
-	_, err := credit.New(c).QueryResult(context.Background(), "")
-	mustValidationError(t, err, "externalReferenceUid")
+	if _, err := credit.New(c).QueryResult(context.Background(), ""); err != nil {
+		t.Fatalf("QueryResult: %v; want pass-through", err)
+	}
+	if gotQuery != "externalReferenceUid=" {
+		t.Errorf("RawQuery = %q", gotQuery)
+	}
 }
 
 // ---------- GET /credit-information-result happy path ----------

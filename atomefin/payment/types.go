@@ -24,15 +24,19 @@ import "github.com/atome-fin/atome-fin-go-sdk/atomefin"
 type PaymentOrderType string
 
 const (
-	OrderTypeTransport PaymentOrderType = "TRANSPORT"
-	OrderTypeGrabFood  PaymentOrderType = "GRAB_FOOD"
-	OrderTypeGrabMart  PaymentOrderType = "GRAB_MART"
+	OrderTypeTransport    PaymentOrderType = "TRANSPORT"
+	OrderTypeGrabFood     PaymentOrderType = "GRAB_FOOD"
+	OrderTypeGrabMart     PaymentOrderType = "GRAB_MART"
+	OrderTypeDigitalGoods PaymentOrderType = "DIGITAL_GOODS"
+	OrderTypeDineOut      PaymentOrderType = "DINE_OUT"
+	OrderTypeExpress      PaymentOrderType = "EXPRESS"
 )
 
 // IsValid reports whether t is one of the spec-defined order types.
 func (t PaymentOrderType) IsValid() bool {
 	switch t {
-	case OrderTypeTransport, OrderTypeGrabFood, OrderTypeGrabMart:
+	case OrderTypeTransport, OrderTypeGrabFood, OrderTypeGrabMart,
+		OrderTypeDigitalGoods, OrderTypeDineOut, OrderTypeExpress:
 		return true
 	}
 	return false
@@ -46,63 +50,88 @@ type CreditProfile string
 // request body. Per the spec's MerchantSubOrder schema (and the
 // FullMerchantSubOrder / FoodAuthMerchantSubOrder overlays):
 //
-//   - GRAB_MART auth/reAuth: SubOrderID + MerchantID + Amount.
-//     GRAB_MART capture additionally requires MerchantName.
-//   - GRAB_FOOD auth/reAuth: SubOrderID + MerchantID + Amount.
-//     GRAB_FOOD capture additionally requires MerchantName.
-//   - TRANSPORT: Amount only; exactly one entry.
+//   - GRAB_MART plan: MerchantID + Amount. Auth/reAuth:
+//     SubOrderID + MerchantID + Amount. Capture adds MerchantName.
+//   - GRAB_FOOD plan: Amount only, exactly one entry. Auth/reAuth:
+//     SubOrderID + MerchantID + Amount. Capture adds MerchantName.
+//   - DIGITAL_GOODS plan: Amount only, exactly one entry.
+//     Auth/capture/reAuth: SubOrderID + MerchantName + Amount;
+//     MerchantID and MerchantCategory are optional.
+//   - DINE_OUT plan: MerchantID + Amount, exactly one entry.
+//     Auth/capture/reAuth: SubOrderID + MerchantID + MerchantName +
+//     MerchantCategory + Amount.
+//   - TRANSPORT / EXPRESS: Amount only, exactly one entry.
+//   - /payment-precheck: every field is optional.
 //
-// On /capture the SubOrders slice MUST equal the /auth set
-// byte-for-byte (same items, same order, same amounts) — DESIGN.md §1.4.
+// Per 2026-11-19, the order-level PeriodType is the only tenor source.
+// SubOrder.PeriodType is optional; when sent on /auth, /capture, or
+// /reAuth it must match the order-level value or the gateway rejects
+// the request with PARAMS_WRONG.
+//
+// The gateway requires /capture SubOrders to mirror /auth (same items,
+// order, and amounts); the SDK transmits the struct unchanged.
 //
 // SKU-level detail lives under
 // RequestExtendInfo.MainOrderExtendInfos[].SkuInfos, NOT here.
 type SubOrder struct {
 	// SubOrderID is partner-generated and must be unique within a request.
-	// Required for GRAB_MART / GRAB_FOOD on /auth and /capture.
+	// Required for GRAB_MART, GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT
+	// on /auth and /capture.
 	SubOrderID string `json:"subOrderId,omitempty"`
 	// MerchantID links this sub-order to a merchant (or driver for
-	// legacy transport integrations). Required for GRAB_MART /
-	// GRAB_FOOD auth/capture.
+	// legacy transport integrations). Required for GRAB_MART and
+	// DINE_OUT on plan/auth/capture, and for GRAB_FOOD auth/capture.
 	MerchantID string `json:"merchantId,omitempty"`
-	// MerchantName is the merchant display name (Food & Mart).
+	// MerchantName is the merchant display name. Required on capture
+	// for GRAB_MART and GRAB_FOOD, and on auth/capture/reAuth for
+	// DIGITAL_GOODS and DINE_OUT.
 	MerchantName string `json:"merchantName,omitempty"`
-	// MerchantCategory is the merchant category (Food & Mart).
+	// MerchantCategory is the merchant category. Required for DINE_OUT
+	// on auth/capture/reAuth; optional otherwise.
 	MerchantCategory string `json:"merchantCategory,omitempty"`
 	// MerchantJoinedDate is the merchant onboarding date; optional in
 	// all scenarios per spec.
 	MerchantJoinedDate string `json:"merchantJoinedDate,omitempty"`
 	// Amount is the sub-order (merchant) total in minor units.
 	Amount atomefin.Amount `json:"amount"`
-	// PeriodType is the installment tenor for this sub-order when
-	// applicable (e.g. 1, 3, 6, 9, 12).
+	// PeriodType is optional; the order-level PeriodType is the only
+	// tenor source. On /auth, /capture, and /reAuth, when sent it must
+	// equal the order-level value or the gateway rejects the request.
 	PeriodType *int `json:"periodType,omitempty"`
 }
 
 // SkuInfo is one SKU line item under
 // MainOrderExtendInfo.SkuInfos (spec's SkuInfo /
-// MartAuthCaptureSkuInfo / FoodAuthSkuInfo). Amount is required in
-// every scenario that sends SkuInfos; SkuID is required for
-// GRAB_MART (plan/auth/capture) and GRAB_FOOD (auth/capture).
+// MartAuthCaptureSkuInfo / FoodAuthSkuInfo / DigitalGoodsSkuInfo /
+// DigitalGoodsAuthCaptureSkuInfo / DineOutSkuInfo /
+// DineOutAuthCaptureSkuInfo). Amount is required whenever SkuInfos
+// are sent. GRAB_MART and GRAB_FOOD require SkuID; DIGITAL_GOODS
+// additionally requires SkuName and CategoryOneName; DINE_OUT
+// additionally requires SkuName, CategoryID, and CategoryCodes.
+// Quantity is optional on /payment-plan, but required for
+// DIGITAL_GOODS and DINE_OUT on /auth, /capture, and /reAuth.
 type SkuInfo struct {
-	SkuID           string          `json:"skuId,omitempty"`
-	SkuName         string          `json:"skuName,omitempty"`
-	CategoryID      string          `json:"categoryId,omitempty"`
-	CategoryOneName string          `json:"categoryOneName,omitempty"`
-	CategoryCodes   []string        `json:"categoryCodes,omitempty"`
-	Quantity        int             `json:"quantity,omitempty"`
-	Amount          atomefin.Amount `json:"amount,omitempty"`
+	SkuID           string   `json:"skuId,omitempty"`
+	SkuName         string   `json:"skuName,omitempty"`
+	CategoryID      string   `json:"categoryId,omitempty"`
+	CategoryOneName string   `json:"categoryOneName,omitempty"`
+	CategoryCodes   []string `json:"categoryCodes,omitempty"`
+	// Quantity is required for DIGITAL_GOODS and DINE_OUT on /auth,
+	// /capture, and /reAuth; optional on /payment-plan.
+	Quantity int             `json:"quantity,omitempty"`
+	Amount   atomefin.Amount `json:"amount,omitempty"`
 }
 
 // MainOrderExtendInfo is the per-merchant extension block under
 // extendInfo.mainOrderExtendInfos[]. Spec's MainOrderExtendInfo
-// requires merchantId + skuInfos when the array is present
-// (GRAB_MART plan/auth/capture, GRAB_FOOD auth/capture);
-// FoodPlanMainOrderExtendInfo relaxes both to optional.
+// requires skuInfos when the array is present. merchantId is required
+// for GRAB_MART, GRAB_FOOD auth/capture, and DINE_OUT;
+// merchantName is required for DIGITAL_GOODS auth/capture.
 type MainOrderExtendInfo struct {
 	MerchantID string `json:"merchantId,omitempty"`
 	// MerchantName is the merchant display name; Atome stores it for
-	// later display (bills, transaction detail). Optional per spec.
+	// later display (bills, transaction detail). Required for
+	// DIGITAL_GOODS auth/capture; optional otherwise.
 	MerchantName string    `json:"merchantName,omitempty"`
 	SkuInfos     []SkuInfo `json:"skuInfos,omitempty"`
 }
@@ -127,8 +156,10 @@ func (p Platform) IsValid() bool {
 
 // RequestExtendInfo is the top of the request-side extendInfo tree.
 // Per the spec's AuthCaptureExtendInfoBase overlays, /auth and
-// /capture require: orderType, creditProfile, deviceInfo, address.
-// GRAB_MART / GRAB_FOOD additionally require mainOrderExtendInfos.
+// /capture carry: orderType, creditProfile, deviceInfo, address.
+// GRAB_MART, GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT additionally
+// carry mainOrderExtendInfos; TRANSPORT and EXPRESS carry riskInfo,
+// and DINE_OUT uses tripMetadata.pickupLocation.
 type RequestExtendInfo struct {
 	// OrderType is the Grab order business line (TRANSPORT, GRAB_FOOD, …).
 	// Required by the spec on /auth and /capture.
@@ -147,12 +178,14 @@ type RequestExtendInfo struct {
 	Address *Address `json:"address"`
 
 	// RiskInfo carries partner-side risk signals. Driver and trip
-	// fields apply to TRANSPORT orders.
+	// fields apply to TRANSPORT and EXPRESS orders; DINE_OUT uses
+	// tripMetadata.pickupLocation.
 	RiskInfo *PaymentRiskInfo `json:"riskInfo,omitempty"`
 
 	// MainOrderExtendInfos carries SKU detail per merchant.
-	// Required for GRAB_MART (plan/auth/capture) and GRAB_FOOD
-	// (auth/capture); omit for TRANSPORT.
+	// Required for GRAB_MART, DIGITAL_GOODS, and DINE_OUT on all
+	// stages; required for GRAB_FOOD auth/capture; omit for
+	// TRANSPORT and EXPRESS.
 	MainOrderExtendInfos []MainOrderExtendInfo `json:"mainOrderExtendInfos,omitempty"`
 }
 
@@ -248,7 +281,8 @@ type DriverInfo struct {
 	IsVerified    *bool    `json:"isVerified,omitempty"`
 }
 
-// TripMetadata carries transport trip context.
+// TripMetadata carries transport / express trip context, and the
+// DINE_OUT pickup location.
 type TripMetadata struct {
 	EstimatedDistance float64 `json:"estimatedDistance,omitempty"`
 	PickupLocation    string  `json:"pickupLocation,omitempty"`

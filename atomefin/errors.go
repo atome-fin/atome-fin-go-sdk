@@ -178,11 +178,11 @@ func (e *SignatureError) Unwrap() error { return e.Err }
 // will fail identically.
 func (e *SignatureError) Temporary() bool { return false }
 
-// ValidationError is raised before transmission when client-side validation
-// rejects a request — the signer is unconfigured, the body exceeded a
-// maxLength constraint, an enum was out of range, etc. T2 ships a minimal
-// validator (just nil/empty checks at construction time); the broader
-// per-field validator surfaces in T3 as the typed structs land.
+// ValidationError is raised when the SDK cannot build a request at all:
+// a nil *Client / *Service, a nil request, or a missing signer/encrypt
+// configuration. Request-field rules (required, maxLength, enum
+// membership, amount floors, sub-order counts) are NOT checked here —
+// they belong to the gateway.
 type ValidationError struct {
 	Field   string
 	Message string

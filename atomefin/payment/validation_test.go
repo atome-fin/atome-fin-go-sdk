@@ -2,7 +2,7 @@ package payment_test
 
 import (
 	"context"
-	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,11 +12,29 @@ import (
 	"github.com/atome-fin/atome-fin-go-sdk/atomefin/payment"
 )
 
-// Validation tests focused on the rejection paths in auth.go / capture.go /
-// void.go — these all run client-side (no httptest server) and lift
-// payment-package coverage substantially.
+// The SDK defines the payment wire types but deliberately leaves every
+// field-level rule to the gateway: required fields, maxLength bounds,
+// enum membership, sub-order counts, amount minimums, and cross-field
+// sums are all transmitted as-is. These tests pin that pass-through
+// contract and the remaining nil-request guard.
 
-// ---------- Auth rejections ----------
+// captureServer records the last request and answers SUCCESS so the
+// caller can assert the request actually reached the network.
+func captureServer(t *testing.T, path string) (*httptest.Server, *string) {
+	t.Helper()
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != path {
+			t.Errorf("path = %q; want %q", r.URL.Path, path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok","data":{"status":"SUCCESS"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &body
+}
 
 func TestAuth_Validate_NilRequest(t *testing.T) {
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
@@ -26,146 +44,30 @@ func TestAuth_Validate_NilRequest(t *testing.T) {
 	}
 }
 
-func TestAuth_Validate_RejectsLongRequestID(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
+func TestAuth_PassesMalformedFieldsThrough(t *testing.T) {
+	srv, body := captureServer(t, "/auth")
+	c := mustClient(t, srv)
+
 	req := &payment.AuthRequest{
 		RequestID:            strings.Repeat("a", 65),
-		ExternalReferenceUID: "u",
-		TotalAmount:          1,
-		PeriodType:           1,
-		SubOrders:            []payment.SubOrder{specSampleSubOrder(1)},
-		ExtendInfo:           specSampleRequestExtendInfo(),
-		Sessionid:            "s",
+		ExternalReferenceUID: "",
+		TotalAmount:          0,
+		PeriodType:           3,
+		SubOrders:            []payment.SubOrder{{SubOrderID: "", Amount: 0}},
+		ExtendInfo: &payment.RequestExtendInfo{
+			OrderType: payment.PaymentOrderType("NOT_A_SPEC_VALUE"),
+		},
+		Sessionid: strings.Repeat("s", 65),
 	}
-	_, err := payment.New(c).Auth(context.Background(), req)
-	mustValidationError(t, err, "requestId")
-}
-
-func TestAuth_Validate_RejectsEmptyExternalReferenceUID(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
-	req := &payment.AuthRequest{
-		RequestID:   "r",
-		TotalAmount: 1,
-		PeriodType:  1,
-		SubOrders:   []payment.SubOrder{specSampleSubOrder(1)},
-		ExtendInfo:  specSampleRequestExtendInfo(),
-		Sessionid:   "s",
+	if _, err := payment.New(c).Auth(context.Background(), req); err != nil {
+		t.Fatalf("Auth: %v; want pass-through", err)
 	}
-	_, err := payment.New(c).Auth(context.Background(), req)
-	mustValidationError(t, err, "externalReferenceUid")
-}
-
-func TestAuth_Validate_RejectsEmptySubOrders(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
-	req := &payment.AuthRequest{
-		RequestID:            "r",
-		ExternalReferenceUID: "u",
-		TotalAmount:          1,
-		PeriodType:           1,
-		SubOrders:            []payment.SubOrder{},
-		ExtendInfo:           specSampleRequestExtendInfo(),
-		Sessionid:            "s",
-	}
-	_, err := payment.New(c).Auth(context.Background(), req)
-	mustValidationError(t, err, "subOrders")
-}
-
-func TestAuth_Validate_RejectsEmptySubOrderID(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
-	req := &payment.AuthRequest{
-		RequestID:            "r",
-		ExternalReferenceUID: "u",
-		TotalAmount:          1,
-		PeriodType:           1,
-		SubOrders:            []payment.SubOrder{{SubOrderID: "", Amount: 1, MerchantID: "m"}},
-		ExtendInfo:           specSampleRequestExtendInfo(),
-		Sessionid:            "s",
-	}
-	_, err := payment.New(c).Auth(context.Background(), req)
-	mustValidationError(t, err, "subOrderId")
-}
-
-func TestAuth_Validate_RejectsZeroSubOrderAmount(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
-	req := &payment.AuthRequest{
-		RequestID:            "r",
-		ExternalReferenceUID: "u",
-		TotalAmount:          1,
-		PeriodType:           1,
-		SubOrders: func() []payment.SubOrder {
-			so := specSampleSubOrder(1)
-			so.Amount = 0
-			return []payment.SubOrder{so}
-		}(),
-		ExtendInfo: specSampleRequestExtendInfo(),
-		Sessionid:  "s",
-	}
-	_, err := payment.New(c).Auth(context.Background(), req)
-	mustValidationError(t, err, "amount")
-}
-
-func TestAuth_Validate_RejectsLongSessionid(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
-	req := &payment.AuthRequest{
-		RequestID:            "r",
-		ExternalReferenceUID: "u",
-		TotalAmount:          1,
-		PeriodType:           1,
-		SubOrders:            []payment.SubOrder{specSampleSubOrder(1)},
-		ExtendInfo:           specSampleRequestExtendInfo(),
-		Sessionid:            strings.Repeat("a", 65),
-	}
-	_, err := payment.New(c).Auth(context.Background(), req)
-	mustValidationError(t, err, "sessionid")
-}
-
-func TestAuth_Validate_RejectsMissingSKUFields(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on validation failure")
-	})))
-	base := func(infos []payment.MainOrderExtendInfo) *payment.AuthRequest {
-		ext := specSampleRequestExtendInfo()
-		ext.MainOrderExtendInfos = infos
-		return &payment.AuthRequest{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			TotalAmount:          1,
-			PeriodType:           1,
-			SubOrders:            []payment.SubOrder{specSampleSubOrder(1)},
-			ExtendInfo:           ext,
-			Sessionid:            "s",
+	for _, want := range []string{strings.Repeat("a", 65), `"orderType":"NOT_A_SPEC_VALUE"`} {
+		if !strings.Contains(*body, want) {
+			t.Errorf("request body missing %q: %s", want, *body)
 		}
 	}
-	cases := []struct {
-		name      string
-		infos     []payment.MainOrderExtendInfo
-		wantField string
-	}{
-		{"empty-array", nil, "mainOrderExtendInfos"},
-		{"missing-merchantId", []payment.MainOrderExtendInfo{{
-			SkuInfos: []payment.SkuInfo{{SkuID: "sku-1", Amount: 1}},
-		}}, "merchantId"},
-		{"empty-skuInfos", []payment.MainOrderExtendInfo{{
-			MerchantID: "merchant-1",
-		}}, "skuInfos"},
-		{"missing-skuId", []payment.MainOrderExtendInfo{{
-			MerchantID: "merchant-1",
-			SkuInfos:   []payment.SkuInfo{{Amount: 1}},
-		}}, "skuId"},
-		{"zero-sku-amount", []payment.MainOrderExtendInfo{{
-			MerchantID: "merchant-1",
-			SkuInfos:   []payment.SkuInfo{{SkuID: "sku-1", Amount: 0}},
-		}}, "amount"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := payment.New(c).Auth(context.Background(), base(tc.infos))
-			mustValidationError(t, err, tc.wantField)
-		})
-	}
 }
-
-// ---------- Capture rejections ----------
 
 func TestCapture_Validate_NilRequest(t *testing.T) {
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
@@ -175,163 +77,47 @@ func TestCapture_Validate_NilRequest(t *testing.T) {
 	}
 }
 
-func TestCapture_Validate_RejectsEmptyExternalReferenceUID(t *testing.T) {
-	// v0.1.1 fix: capture now requires externalReferenceUid (latent
-	// non-compliance in v0.1.0). The validator must reject before the
-	// network round-trip.
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached when externalReferenceUid is empty")
-	})))
+func TestCapture_PassesMalformedFieldsThrough(t *testing.T) {
+	srv, body := captureServer(t, "/capture")
+	c := mustClient(t, srv)
+
 	req := &payment.CaptureRequest{
-		RequestID:   "c-1",
-		AuthOrderID: "AUTH-1",
-		TotalAmount: 1,
-		PeriodType:  1,
-		SubOrders:   []payment.SubOrder{specSampleSubOrder(1)},
-		ExtendInfo:  specSampleRequestExtendInfo(),
-	}
-	_, err := payment.New(c).Capture(context.Background(), req)
-	mustValidationError(t, err, "externalReferenceUid")
-}
-
-func TestCapture_Validate_MissingAuthOrderID(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
-	req := &payment.CaptureRequest{
-		RequestID:            "c-1",
-		ExternalReferenceUID: "user-42",
-		TotalAmount:          1,
-		PeriodType:           1,
-		SubOrders:            []payment.SubOrder{specSampleSubOrder(1)},
-		ExtendInfo:           specSampleRequestExtendInfo(),
-	}
-	_, err := payment.New(c).Capture(context.Background(), req)
-	mustValidationError(t, err, "authOrderId")
-}
-
-func TestCapture_Validate_RequiresMerchantNameForFoodAndMart(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached when merchantName is empty")
-	})))
-
-	for _, orderType := range []payment.PaymentOrderType{
-		payment.OrderTypeGrabFood,
-		payment.OrderTypeGrabMart,
-	} {
-		extendInfo := specSampleRequestExtendInfo()
-		extendInfo.OrderType = orderType
-		subOrder := specSampleSubOrder(1)
-		subOrder.MerchantName = ""
-		req := &payment.CaptureRequest{
-			RequestID:            "c-1",
-			ExternalReferenceUID: "user-42",
-			AuthOrderID:          "AUTH-1",
-			TotalAmount:          1,
-			PeriodType:           1,
-			SubOrders:            []payment.SubOrder{subOrder},
-			ExtendInfo:           extendInfo,
-		}
-		_, err := payment.New(c).Capture(context.Background(), req)
-		mustValidationError(t, err, "merchantName")
-	}
-}
-
-func TestCapture_Validate_SumMismatch(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
-	req := &payment.CaptureRequest{
-		RequestID:            "c-1",
-		ExternalReferenceUID: "user-42",
-		AuthOrderID:          "AUTH-1",
+		RequestID:            strings.Repeat("c", 65),
+		ExternalReferenceUID: "",
+		AuthOrderID:          "",
 		TotalAmount:          1000,
-		PeriodType:           1,
-		SubOrders: func() []payment.SubOrder {
-			so := specSampleSubOrder(999)
-			return []payment.SubOrder{so}
-		}(),
-		ExtendInfo: specSampleRequestExtendInfo(),
+		PeriodType:           3,
+		SubOrders:            []payment.SubOrder{specSampleSubOrder(2)},
+		ExtendInfo:           specSampleRequestExtendInfo(),
 	}
-	_, err := payment.New(c).Capture(context.Background(), req)
-	mustValidationError(t, err, "totalAmount")
+	if _, err := payment.New(c).Capture(context.Background(), req); err != nil {
+		t.Fatalf("Capture: %v; want pass-through", err)
+	}
+	if !strings.Contains(*body, `"totalAmount":1000`) || !strings.Contains(*body, `"amount":2`) {
+		t.Errorf("request body did not preserve mismatched amounts: %s", *body)
+	}
 }
 
-func TestCapture_Validate_SubOrderBelowTenorMinimum(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on validation failure")
-	})))
-	req := &payment.CaptureRequest{
-		RequestID:            "c-1",
-		ExternalReferenceUID: "user-42",
-		AuthOrderID:          "AUTH-1",
+func TestReAuth_PassesMalformedFieldsThrough(t *testing.T) {
+	srv, body := captureServer(t, "/reAuth")
+	c := mustClient(t, srv)
+
+	req := &payment.ReAuthRequest{
+		RequestID:            "r-1",
+		ExternalReferenceUID: "",
+		AuthOrderID:          "",
 		TotalAmount:          2,
 		PeriodType:           3,
 		SubOrders:            []payment.SubOrder{specSampleSubOrder(2)},
 		ExtendInfo:           specSampleRequestExtendInfo(),
 	}
-	_, err := payment.New(c).Capture(context.Background(), req)
-	mustValidationError(t, err, "subOrders[].amount")
-}
-
-func TestCapture_Validate_AllowsSubOrderAtTenorBelowOrderFloor(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"code":"SUCCESS"}`))
-	})))
-	req := &payment.CaptureRequest{
-		RequestID:            "c-1",
-		ExternalReferenceUID: "user-42",
-		AuthOrderID:          "AUTH-1",
-		TotalAmount:          5,
-		PeriodType:           3,
-		SubOrders:            []payment.SubOrder{specSampleSubOrder(5)},
-		ExtendInfo:           specSampleRequestExtendInfo(),
+	if _, err := payment.New(c).ReAuth(context.Background(), req); err != nil {
+		t.Fatalf("ReAuth: %v; want pass-through", err)
 	}
-	resp, err := payment.New(c).Capture(context.Background(), req)
-	if err != nil {
-		t.Fatalf("valid capture at tenor minimum: %v", err)
-	}
-	if resp == nil || resp.Code != atomefin.CodeSuccess {
-		t.Fatalf("capture response = %#v; want SUCCESS", resp)
+	if *body == "" {
+		t.Error("request body empty; ReAuth must reach the server")
 	}
 }
-
-func TestReAuth_Validate_SubOrderBelowTenorMinimum(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on validation failure")
-	})))
-	req := &payment.ReAuthRequest{
-		RequestID:            "r-1",
-		ExternalReferenceUID: "user-42",
-		AuthOrderID:          "AUTH-1",
-		TotalAmount:          2,
-		PeriodType:           3,
-		SubOrders:            []payment.SubOrder{specSampleSubOrder(2)},
-		ExtendInfo:           specSampleRequestExtendInfo(),
-	}
-	_, err := payment.New(c).ReAuth(context.Background(), req)
-	mustValidationError(t, err, "subOrders[].amount")
-}
-
-func TestReAuth_Validate_AllowsSubOrderAtTenorBelowOrderFloor(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"code":"SUCCESS"}`))
-	})))
-	req := &payment.ReAuthRequest{
-		RequestID:            "r-1",
-		ExternalReferenceUID: "user-42",
-		AuthOrderID:          "AUTH-1",
-		TotalAmount:          5,
-		PeriodType:           3,
-		SubOrders:            []payment.SubOrder{specSampleSubOrder(5)},
-		ExtendInfo:           specSampleRequestExtendInfo(),
-	}
-	resp, err := payment.New(c).ReAuth(context.Background(), req)
-	if err != nil {
-		t.Fatalf("valid reAuth at tenor minimum: %v", err)
-	}
-	if resp == nil || resp.Code != atomefin.CodeSuccess {
-		t.Fatalf("reAuth response = %#v; want SUCCESS", resp)
-	}
-}
-
-// ---------- VoidAuth rejections ----------
 
 func TestVoidAuth_Validate_NilRequest(t *testing.T) {
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
@@ -341,21 +127,16 @@ func TestVoidAuth_Validate_NilRequest(t *testing.T) {
 	}
 }
 
-func TestVoidAuth_Validate_AllRequiredFields(t *testing.T) {
-	cases := []struct {
-		req     *payment.VoidAuthRequest
-		wantSub string
-	}{
-		// Empty RequestID is auto-minted by VoidAuth(), so it never
-		// reaches validateVoidAuthRequest's empty-string branch — drop
-		// that case. Length and missing-field paths still apply.
-		{&payment.VoidAuthRequest{RequestID: "r", AuthOrderID: "A"}, "externalReferenceUid"},
-		{&payment.VoidAuthRequest{RequestID: "r", ExternalReferenceUID: "u"}, "authOrderId"},
-		{&payment.VoidAuthRequest{RequestID: strings.Repeat("a", 65), ExternalReferenceUID: "u", AuthOrderID: "A"}, "requestId"},
+func TestVoidAuth_PassesMissingFieldsThrough(t *testing.T) {
+	srv, body := captureServer(t, "/voidAuth")
+	c := mustClient(t, srv)
+
+	req := &payment.VoidAuthRequest{RequestID: strings.Repeat("a", 65)}
+	if _, err := payment.New(c).VoidAuth(context.Background(), req); err != nil {
+		t.Fatalf("VoidAuth: %v; want pass-through", err)
 	}
-	for _, tc := range cases {
-		_, err := payment.New(mustClientFromCase(t)).VoidAuth(context.Background(), tc.req)
-		mustValidationError(t, err, tc.wantSub)
+	if !strings.Contains(*body, strings.Repeat("a", 65)) {
+		t.Errorf("request body missing over-long requestId: %s", *body)
 	}
 }
 
@@ -369,20 +150,67 @@ func TestService_ClientAccessor(t *testing.T) {
 	}
 }
 
-// ---------- Helpers ----------
+// ---------- New order types ----------
 
-func mustClientFromCase(t *testing.T) *atomefin.Client {
-	t.Helper()
-	return mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
+func TestPaymentOrderType_NewConsumptionTypes(t *testing.T) {
+	for _, want := range []payment.PaymentOrderType{
+		payment.OrderTypeDigitalGoods,
+		payment.OrderTypeDineOut,
+		payment.OrderTypeExpress,
+	} {
+		if !want.IsValid() {
+			t.Errorf("%q.IsValid() = false; want true", want)
+		}
+	}
+	if got := string(payment.OrderTypeDigitalGoods); got != "DIGITAL_GOODS" {
+		t.Errorf("OrderTypeDigitalGoods = %q", got)
+	}
+	if got := string(payment.OrderTypeDineOut); got != "DINE_OUT" {
+		t.Errorf("OrderTypeDineOut = %q", got)
+	}
+	if got := string(payment.OrderTypeExpress); got != "EXPRESS" {
+		t.Errorf("OrderTypeExpress = %q", got)
+	}
 }
 
-func mustValidationError(t *testing.T, err error, wantField string) {
-	t.Helper()
-	var ve *atomefin.ValidationError
-	if !errors.As(err, &ve) {
-		t.Fatalf("err = %v; want *ValidationError", err)
+// TestSkuInfo_QuantityAndSubOrderPeriodTypePassThrough pins the
+// 2026-11-18 / 2026-11-19 wire contracts: quantity is serialized for
+// DIGITAL_GOODS and DINE_OUT SKUs, and a sub-order periodType is sent
+// verbatim even when it differs from the order-level tenor.
+func TestSkuInfo_QuantityAndSubOrderPeriodTypePassThrough(t *testing.T) {
+	subPeriod := 1
+	req := &payment.AuthRequest{
+		RequestID:            "qty-order",
+		ExternalReferenceUID: "user-1",
+		TotalAmount:          atomefin.Amount(5),
+		PeriodType:           3,
+		SubOrders: []payment.SubOrder{{
+			SubOrderID:   "sub-1",
+			MerchantName: "merchant",
+			Amount:       atomefin.Amount(5),
+			PeriodType:   &subPeriod,
+		}},
+		ExtendInfo: &payment.RequestExtendInfo{
+			OrderType: payment.OrderTypeDigitalGoods,
+			MainOrderExtendInfos: []payment.MainOrderExtendInfo{{
+				MerchantName: "merchant",
+				SkuInfos: []payment.SkuInfo{{
+					SkuID:           "sku-1",
+					SkuName:         "e-book",
+					CategoryOneName: "digital",
+					Quantity:        2,
+					Amount:          5,
+				}},
+			}},
+		},
 	}
-	if !strings.Contains(ve.Error(), wantField) {
-		t.Errorf("err = %v; want mention of %q", ve, wantField)
+	body, err := atomefin.MarshalSigning(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, want := range []string{`"quantity":2`, `"periodType":1`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("body missing %q: %s", want, body)
+		}
 	}
 }

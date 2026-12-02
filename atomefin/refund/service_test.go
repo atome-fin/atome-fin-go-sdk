@@ -329,108 +329,73 @@ func TestNilService_AllMethodsReturnError(t *testing.T) {
 	}
 }
 
-// ---------- Validation table ----------
+// ---------- Pass-through ----------
 
-func TestRefund_Validate_TableDriven(t *testing.T) {
+// Request fields are not validated client-side; malformed payloads
+// reach the gateway, which owns required/length/enum/sum rules.
+
+func TestRefund_PassesMalformedFieldsThrough(t *testing.T) {
+	var gotBody string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached when validation rejects")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
 	svc := refund.New(c)
 
-	cases := []struct {
-		name      string
-		req       *refund.RefundParam
-		wantField string
-	}{
-		{"nil-request", nil, "request"},
-		{"long-requestId", &refund.RefundParam{
-			RequestID:            strings.Repeat("a", 65),
-			ExternalReferenceUID: "u",
-			OrderID:              "C",
-			RefundAmount:         1,
-			SubOrders:            []refund.SubOrderRefundRequest{{SubOrderID: "s", Amount: 1}},
-		}, "requestId"},
-		{"missing-externalReferenceUid", &refund.RefundParam{
-			RequestID:    "r",
-			OrderID:      "C",
-			RefundAmount: 1,
-			SubOrders:    []refund.SubOrderRefundRequest{{SubOrderID: "s", Amount: 1}},
-		}, "externalReferenceUid"},
-		{"missing-orderId", &refund.RefundParam{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			RefundAmount:         1,
-			SubOrders:            []refund.SubOrderRefundRequest{{SubOrderID: "s", Amount: 1}},
-		}, "orderId"},
-		{"zero-refundAmount", &refund.RefundParam{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			OrderID:              "C",
-			RefundAmount:         0,
-			SubOrders:            []refund.SubOrderRefundRequest{{SubOrderID: "s", Amount: 1}},
-		}, "refundAmount"},
-		{"empty-subOrders", &refund.RefundParam{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			OrderID:              "C",
-			RefundAmount:         1,
-			SubOrders:            []refund.SubOrderRefundRequest{},
-		}, "subOrders"},
-		{"missing-extendInfo", &refund.RefundParam{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			OrderID:              "C",
-			RefundAmount:         1,
-			SubOrders:            []refund.SubOrderRefundRequest{{SubOrderID: "s", Amount: 1}},
-		}, "extendInfo.orderType"},
-		{"zero-sub-amount", &refund.RefundParam{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			OrderID:              "C",
-			RefundAmount:         1,
-			SubOrders:            []refund.SubOrderRefundRequest{{SubOrderID: "s", Amount: 0}},
-		}, "subOrders[].amount"},
-		{"sum-mismatch-Q25", &refund.RefundParam{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			OrderID:              "C",
-			RefundAmount:         1000,
-			SubOrders:            []refund.SubOrderRefundRequest{{SubOrderID: "s", Amount: 999}},
-		}, "refundAmount"},
+	req := &refund.RefundParam{
+		RequestID:            strings.Repeat("a", 65),
+		ExternalReferenceUID: "",
+		OrderID:              "",
+		RefundAmount:         1000,
+		SubOrders:            []refund.SubOrderRefundRequest{{SubOrderID: "s", Amount: 999}},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.Refund(context.Background(), tc.req)
-			mustValidationError(t, err, tc.wantField)
-		})
+	if _, err := svc.Refund(context.Background(), req); err != nil {
+		t.Fatalf("Refund: %v; want pass-through", err)
+	}
+	if !strings.Contains(gotBody, `"refundAmount":1000`) || !strings.Contains(gotBody, `"amount":999`) {
+		t.Errorf("body did not preserve mismatched amounts: %s", gotBody)
 	}
 }
 
-// ---------- QueryRefund validation ----------
+func TestRefund_NilRequest(t *testing.T) {
+	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
+	if _, err := refund.New(c).Refund(context.Background(), nil); err == nil {
+		t.Fatal("expected error for nil request")
+	}
+}
 
-func TestQueryRefund_Validate(t *testing.T) {
+func TestQueryRefund_PassesEmptyAndLongParamsThrough(t *testing.T) {
+	var gotQuery string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached when validation rejects")
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
-	svc := refund.New(c)
-
-	if _, err := svc.QueryRefund(context.Background(), "", "u-1"); err == nil {
-		t.Error("QueryRefund(\"\", \"u-1\") must reject")
-	} else {
-		mustValidationError(t, err, "requestId")
-	}
-
 	long := strings.Repeat("a", 65)
-	if _, err := svc.QueryRefund(context.Background(), long, "u-1"); err == nil {
-		t.Error("QueryRefund(>64, \"u-1\") must reject")
-	} else {
-		mustValidationError(t, err, "requestId")
+	if _, err := refund.New(c).QueryRefund(context.Background(), long, ""); err != nil {
+		t.Fatalf("QueryRefund: %v; want pass-through", err)
 	}
+	if !strings.Contains(gotQuery, "requestId="+long) || !strings.Contains(gotQuery, "externalReferenceUid=") {
+		t.Errorf("RawQuery = %q; want unvalidated params", gotQuery)
+	}
+}
 
-	// v0.2 fix: externalReferenceUid is spec-required.
-	if _, err := svc.QueryRefund(context.Background(), "r-1", ""); err == nil {
-		t.Error("QueryRefund(\"r-1\", \"\") must reject")
-	} else {
-		mustValidationError(t, err, "externalReferenceUid")
+// ---------- New order types ----------
+
+func TestRefund_NewOrderTypes(t *testing.T) {
+	for _, tc := range []struct {
+		typ  refund.OrderType
+		want string
+	}{
+		{refund.OrderTypeDigitalGoods, "DIGITAL_GOODS"},
+		{refund.OrderTypeDineOut, "DINE_OUT"},
+		{refund.OrderTypeExpress, "EXPRESS"},
+	} {
+		if !tc.typ.IsValid() {
+			t.Errorf("%q.IsValid() = false; want true", tc.typ)
+		}
+		if string(tc.typ) != tc.want {
+			t.Errorf("order type = %q; want %q", tc.typ, tc.want)
+		}
 	}
 }

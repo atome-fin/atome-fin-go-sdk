@@ -238,9 +238,6 @@ func (s *Service) SubmitApplication(ctx context.Context, req *CreditApplicationP
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validateCreditApplication(req); err != nil {
-		return nil, err
-	}
 	var out CreditApplicationResponse
 	if err := s.invokeEncryptedPost(ctx, "/credit-application", req, &out); err != nil {
 		return nil, err
@@ -259,18 +256,6 @@ func (s *Service) SubmitApplication(ctx context.Context, req *CreditApplicationP
 func (s *Service) QueryResult(ctx context.Context, externalReferenceUID string) (*CreditApplicationResponse, error) {
 	if err := s.checkConfigured(); err != nil {
 		return nil, err
-	}
-	if externalReferenceUID == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "required",
-		}
-	}
-	if len(externalReferenceUID) > 64 {
-		return nil, &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "exceeds spec maxlength 64",
-		}
 	}
 	q := url.Values{"externalReferenceUid": []string{externalReferenceUID}}
 	var out CreditApplicationResponse
@@ -291,30 +276,6 @@ func (s *Service) QueryResult(ctx context.Context, externalReferenceUID string) 
 func (s *Service) QueryInformationResult(ctx context.Context, externalReferenceUID, requestID string) (*CreditInformationCollectResponse, error) {
 	if err := s.checkConfigured(); err != nil {
 		return nil, err
-	}
-	if externalReferenceUID == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "required",
-		}
-	}
-	if len(externalReferenceUID) > 64 {
-		return nil, &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "exceeds spec maxlength 64",
-		}
-	}
-	if requestID == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "requestId",
-			Message: "required (the requestId from the prior /credit-information submission)",
-		}
-	}
-	if len(requestID) > 64 {
-		return nil, &atomefin.ValidationError{
-			Field:   "requestId",
-			Message: "exceeds spec maxlength 64",
-		}
 	}
 	q := url.Values{
 		"externalReferenceUid": []string{externalReferenceUID},
@@ -342,9 +303,6 @@ func (s *Service) BalanceHistory(ctx context.Context, params *BalanceHistoryPara
 	}
 	if params == nil {
 		return nil, &atomefin.ValidationError{Field: "request", Message: "nil BalanceHistoryParams"}
-	}
-	if err := validateBalanceHistoryParams(params); err != nil {
-		return nil, err
 	}
 	q := buildBalanceHistoryQuery(params)
 	var out BalanceHistoryResponse
@@ -395,9 +353,6 @@ func (s *Service) ModifyApplicationInfo(ctx context.Context, req *CreditApplicat
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validateCreditApplicationChange(req); err != nil {
-		return nil, err
-	}
 	var out ModifyApplicationInfoResponse
 	if err := s.invokePost(ctx, "/modify-application-info", req, &out); err != nil {
 		return nil, err
@@ -422,9 +377,6 @@ func (s *Service) CloseAccount(ctx context.Context, req *CloseAccountParam) (*Cl
 	}
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
-	}
-	if err := validateCloseAccount(req); err != nil {
-		return nil, err
 	}
 	var out CloseAccountResponse
 	if err := s.invokePost(ctx, "/close-account", req, &out); err != nil {

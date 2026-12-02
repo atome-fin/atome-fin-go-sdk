@@ -2,66 +2,65 @@ package payment_test
 
 import (
 	"context"
-	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/atome-fin/atome-fin-go-sdk/atomefin"
 	"github.com/atome-fin/atome-fin-go-sdk/atomefin/payment"
 )
 
-// Architect post-v0.1 audit: validator allowed empty
-// Sessionid, so a partner missing the header would round-trip a
-// signed body to production and get back a silent 400
-// SESSION_NOT_FOUND. Validator now rejects empty client-side.
+// The `sessionid` header is transport metadata, not a JSON field: the
+// SDK always forwards a non-empty value verbatim, including values
+// beyond the spec's maxLength. Required/format rules stay with the
+// gateway.
 
-func TestAuth_Validate_RejectsEmptySessionid(t *testing.T) {
+func TestAuth_EmptySessionidStillSent(t *testing.T) {
+	var gotHeader string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached when sessionid is empty client-side")
+		gotHeader = r.Header.Get("sessionid")
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok","data":{"status":"SUCCESS"}}`))
 	})))
-
-	svc := payment.New(c)
 	req := &payment.AuthRequest{
-		RequestID:            "r-1",
 		ExternalReferenceUID: "u-1",
 		TotalAmount:          1,
 		PeriodType:           1,
 		SubOrders:            []payment.SubOrder{specSampleSubOrder(1)},
 		ExtendInfo:           specSampleRequestExtendInfo(),
-		// Sessionid intentionally empty — must fail validation BEFORE
-		// the server is hit (pre-fix this slipped through).
 	}
-	_, err := svc.Auth(context.Background(), req)
-	if err == nil {
-		t.Fatal("expected validation error on empty sessionid")
+	if _, err := payment.New(c).Auth(context.Background(), req); err != nil {
+		t.Fatalf("Auth: %v; want pass-through", err)
 	}
-	var ve *atomefin.ValidationError
-	if !errors.As(err, &ve) {
-		t.Fatalf("err = %v; want *ValidationError", err)
-	}
-	if !strings.Contains(ve.Field, "sessionid") {
-		t.Errorf("err.Field = %q; want sessionid", ve.Field)
-	}
-	if !strings.Contains(ve.Message, "required") {
-		t.Errorf("err.Message = %q; want explanation that sessionid is required", ve.Message)
+	if gotHeader != "" {
+		t.Errorf("sessionid header = %q; want empty", gotHeader)
 	}
 }
 
-// And the existing >64 path still works:
-func TestAuth_Validate_RejectsLongSessionid_StillFires(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
-	svc := payment.New(c)
+func TestAuth_PassesLongSessionidThrough(t *testing.T) {
+	long := strings.Repeat("a", 65)
+	var gotHeader, gotBody string
+	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeader = r.Header.Get("sessionid")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok","data":{"status":"SUCCESS"}}`))
+	})))
 	req := &payment.AuthRequest{
-		RequestID:            "r-1",
 		ExternalReferenceUID: "u-1",
 		TotalAmount:          1,
 		PeriodType:           1,
 		SubOrders:            []payment.SubOrder{specSampleSubOrder(1)},
 		ExtendInfo:           specSampleRequestExtendInfo(),
-		Sessionid:            strings.Repeat("a", 65),
+		Sessionid:            long,
 	}
-	_, err := svc.Auth(context.Background(), req)
-	mustValidationError(t, err, "sessionid")
+	if _, err := payment.New(c).Auth(context.Background(), req); err != nil {
+		t.Fatalf("Auth: %v; want pass-through", err)
+	}
+	if gotHeader != long {
+		t.Errorf("sessionid header = %q; want %q", gotHeader, long)
+	}
+	if strings.Contains(gotBody, "sessionid") {
+		t.Errorf("sessionid must not appear in the signed JSON body: %s", gotBody)
+	}
 }

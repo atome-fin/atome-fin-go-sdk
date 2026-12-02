@@ -355,9 +355,13 @@ ships sensible defaults but exposes one-line knobs to override:
 ## Implemented endpoints
 
 Implementation pinned to the upstream spec snapshot dated
-**2026-07-20**. `DESIGN.md` is the canonical per-endpoint
+**2026-12-02**. `DESIGN.md` is the canonical per-endpoint
 reference for fields, optionality, and constraints; this table
 is the surface inventory you diff against when the spec moves.
+
+The SDK defines each request struct and serialises it verbatim. Field rules — required fields, `maxLength`, enum membership, amount floors, sub-order counts, and cross-field sums — are **not** validated client-side; the gateway owns them.
+
+Legacy package-private `validate*` helpers remain defined for source compatibility, but no SDK request path calls them.
 
 | Method | Path | Direction | SDK entry point | Request | Response | Notes |
 |---|---|---|---|---|---|---|
@@ -369,7 +373,7 @@ is the surface inventory you diff against when the spec moves.
 | `GET` | `/query-auth` | partner → atome-fin | `payment.New(c).QueryAuth(ctx, requestID, externalReferenceUID)` | `requestId` + `externalReferenceUid` query | `*payment.AuthResponse` | polling alternative to PROCESSING webhooks; sorted-canonical query per spec |
 | `GET` | `/query-capture` | partner → atome-fin | `payment.New(c).QueryCapture(ctx, requestID, externalReferenceUID)` | `requestId` + `externalReferenceUid` query | `*payment.CaptureResponse` | polling alternative to PROCESSING webhooks |
 | `GET` | `/query-voidAuth` | partner → atome-fin | `payment.New(c).QueryVoidAuth(ctx, requestID, externalReferenceUID)` | `requestId` + `externalReferenceUid` query | `*payment.VoidAuthResponse` | polling alternative to PROCESSING webhooks |
-| `POST` | `/refund` | partner → atome-fin | `refund.New(c).Refund(ctx, req)` | `*refund.RefundParam` | `*refund.RefundResponse` | refund a prior `/capture` (full or per-sub-order); validator enforces `refundAmount == Σ subOrders[].amount` (Q25 conservative) |
+| `POST` | `/refund` | partner → atome-fin | `refund.New(c).Refund(ctx, req)` | `*refund.RefundParam` | `*refund.RefundResponse` | refund a prior `/capture` (full or per-sub-order); the SDK transmits `refundAmount` as given — the gateway owns the sum rule |
 | `GET` | `/query-refund` | partner → atome-fin | `refund.New(c).QueryRefund(ctx, requestID, externalReferenceUID)` | `requestId` + `externalReferenceUid` query | `*refund.RefundResponse` | polling alternative to PROCESSING webhooks for refunds |
 | `POST` | `<refundNotifyUrl>` | atome-fin → partner | `callback.RefundHandler(v, fn)` | `*callback.RefundEvent` (= `refund.RefundResponse`) | `callback.AckResponse` | terminal-only; same idempotency contract as auth/capture-callback |
 | `GET` | `/bills` | partner → atome-fin | `bill.New(c).Bills(ctx, *BillsParams)` | `pageNumber`/`pageSize`/optional filters | `*bill.BillsResponse` | paginated bill list; `BillsAll` walks every page |
@@ -378,7 +382,7 @@ is the surface inventory you diff against when the spec moves.
 | `GET` | `/transactions` | partner → atome-fin | `transaction.New(c).Transactions(ctx, *TransactionsParams)` | `pageNumber`/`pageSize` + optional `externalReferenceUid`/`authOrderId`/`transactionType`/date-range filters | `*transaction.TransactionsResponse` | paginated trade ledger; `TransactionsAll` walks every page |
 | `GET` | `/transactionDetail` | partner → atome-fin | `transaction.New(c).TransactionDetail(ctx, requestID, externalReferenceUID, transactionType)` | `requestId` + `externalReferenceUid` + `transactionType` query | `*transaction.TransactionDetailResponse` | full single-transaction view (linked `billId`, `failureCode`, free-form `notes`) |
 | `POST` | `/payment-precheck` | partner → atome-fin | `payment.New(c).PaymentPreCheck(ctx, req)` | `*payment.PaymentPreCheckRequest` | `*payment.PaymentPreCheckResponse` | eligibility / risk pre-flight before `/auth`; only `externalReferenceUid` + `totalAmount` are required; `extendInfo.orderType` is optional |
-| `POST` | `/payment-plan` | partner → atome-fin | `payment.New(c).PaymentPlan(ctx, req)` | `*payment.PaymentPlanRequest` | `*payment.PaymentPlanResponse` | installment-plan options (1/3/6/9/12 tenors) + per-month breakdown; partner surfaces choice to user |
+| `POST` | `/payment-plan` | partner → atome-fin | `payment.New(c).PaymentPlan(ctx, req)` | `*payment.PaymentPlanRequest` | `*payment.PaymentPlanResponse` | installment-plan options (1/3/6/9/12 tenors) + per-month breakdown; `extendInfo.orderType` is `TRANSPORT` / `GRAB_FOOD` / `GRAB_MART` / `DIGITAL_GOODS` / `DINE_OUT` / `EXPRESS` |
 | `POST` | `/reAuth` | partner → atome-fin | `payment.New(c).ReAuth(ctx, req)` | `*payment.ReAuthRequest` | `*payment.ReAuthResponse` | after `/voidAuth`; creates a new authorization with updated SKU/amount while reusing original rates; no `sessionid`, synchronous terminal result |
 | `GET` | `/query-reAuth` | partner → atome-fin | `payment.New(c).QueryReAuth(ctx, requestID, externalReferenceUID)` | `requestId` + `externalReferenceUid` query | `*payment.ReAuthResponse` | idempotent read of a prior `/reAuth` result |
 | `POST` | `/va/getList` | partner → atome-fin | `virtualaccount.New(c).ListBanks(ctx)` | empty JSON object | `*virtualaccount.VirtualAccountListResponse` | available virtual-account bank codes |

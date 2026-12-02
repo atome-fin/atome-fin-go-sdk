@@ -245,32 +245,36 @@ func TestService_BillDetailWithParams_Pagination(t *testing.T) {
 	}
 }
 
-func TestService_BillDetail_RejectsEmptyBillID(t *testing.T) {
+func TestService_BillDetail_PassesEmptyParamsThrough(t *testing.T) {
+	var gotQuery string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on empty billID")
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
-	_, err := bill.New(c).BillDetail(context.Background(), "", "u-1")
-	mustValidationError(t, err, "billId")
+	if _, err := bill.New(c).BillDetail(context.Background(), "", ""); err != nil {
+		t.Fatalf("BillDetail: %v; want pass-through", err)
+	}
+	if gotQuery == "" {
+		t.Error("query empty; params must be transmitted")
+	}
 }
 
-func TestService_BillDetail_RejectsEmptyExternalReferenceUID(t *testing.T) {
+func TestService_BillDetailWithParams_PassesOversizeCountThrough(t *testing.T) {
+	var gotQuery string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on empty externalReferenceUID")
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
-	_, err := bill.New(c).BillDetail(context.Background(), "202605", "")
-	mustValidationError(t, err, "externalReferenceUid")
-}
-
-func TestService_BillDetailWithParams_RejectsCountOverMax(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on invalid count")
-	})))
-	_, err := bill.New(c).BillDetailWithParams(context.Background(), &bill.BillDetailParams{
+	if _, err := bill.New(c).BillDetailWithParams(context.Background(), &bill.BillDetailParams{
 		BillID:               "202605",
 		ExternalReferenceUID: "u-1",
 		Count:                51,
-	})
-	mustValidationError(t, err, "count")
+	}); err != nil {
+		t.Fatalf("BillDetailWithParams: %v; want pass-through", err)
+	}
+	if gotQuery != "billId=202605&count=51&externalReferenceUid=u-1" {
+		t.Errorf("RawQuery = %q", gotQuery)
+	}
 }
 
 // ---------- BillsUnpaid ----------
@@ -411,47 +415,23 @@ func TestNilService_AllMethodsReturnError(t *testing.T) {
 
 // ---------- Validation ----------
 
-func TestBills_Validate(t *testing.T) {
+func TestBills_PassesMalformedParamsThrough(t *testing.T) {
+	var gotQuery string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on validation failure")
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
 	svc := bill.New(c)
 
-	cases := []struct {
-		name      string
-		p         *bill.BillsParams
-		wantField string
-	}{
-		{"missing-externalReferenceUid", &bill.BillsParams{StartMonth: "202601", EndMonth: "202602"}, "externalReferenceUid"},
-		{"missing-startMonth", &bill.BillsParams{ExternalReferenceUID: "u", EndMonth: "202602"}, "startMonth"},
-		{"missing-endMonth", &bill.BillsParams{ExternalReferenceUID: "u", StartMonth: "202601"}, "endMonth"},
+	if _, err := svc.Bills(context.Background(), &bill.BillsParams{StartMonth: "bad", EndMonth: ""}); err != nil {
+		t.Fatalf("Bills: %v; want pass-through", err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.Bills(context.Background(), tc.p)
-			mustValidationError(t, err, tc.wantField)
-		})
+	if !strings.Contains(gotQuery, "startMonth=bad") {
+		t.Errorf("RawQuery = %q; want malformed startMonth transmitted", gotQuery)
 	}
-}
 
-func TestBillsUnpaid_Validate(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on validation failure")
-	})))
-	svc := bill.New(c)
-
-	cases := []struct {
-		name      string
-		p         *bill.BillsUnpaidParams
-		wantField string
-	}{
-		{"missing-externalReferenceUid", &bill.BillsUnpaidParams{}, "externalReferenceUid"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.BillsUnpaid(context.Background(), tc.p)
-			mustValidationError(t, err, tc.wantField)
-		})
+	if _, err := svc.BillsUnpaid(context.Background(), &bill.BillsUnpaidParams{}); err != nil {
+		t.Fatalf("BillsUnpaid: %v; want pass-through", err)
 	}
 }
 
@@ -479,15 +459,20 @@ func TestOverdueStatus_StringIsWireLiteral(t *testing.T) {
 	}
 }
 
-// ---------- Required query params ----------
+// ---------- nil params ----------
 
-func TestBills_NilParamsRejected(t *testing.T) {
+func TestBills_NilParamsStillCallsServer(t *testing.T) {
+	var gotQuery string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on nil params")
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	}))
 	defer srv.Close()
 
-	c := mustClient(t, srv)
-	_, err := bill.New(c).Bills(context.Background(), nil)
-	mustValidationError(t, err, "externalReferenceUid")
+	if _, err := bill.New(mustClient(t, srv)).Bills(context.Background(), nil); err != nil {
+		t.Fatalf("Bills(nil): %v; want pass-through", err)
+	}
+	if gotQuery != "" {
+		t.Errorf("RawQuery = %q; want empty query for nil params", gotQuery)
+	}
 }

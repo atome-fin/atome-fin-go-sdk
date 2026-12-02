@@ -473,7 +473,8 @@ type SignatureError struct {
     Err    error
 }
 
-// validation failures detected client-side before transmission
+// request cannot be built at all: nil *Client / *Service, nil request,
+// or missing signer / encrypt configuration (field rules are gateway-owned)
 type ValidationError struct {
     Field   string
     Message string
@@ -698,8 +699,8 @@ list APIs land.
     SDK promotes `atomefin.Currency` from a string alias to a named
     type with `CurrencyIDR` constant and `(Currency).IsValid()` helper.
     Decode policy is permissive (any string accepted on inbound for
-    forward-compat with v2 currencies); validators on outbound request
-    types reject non-IDR via `IsValid` before the network round-trip.
+    forward-compat with v2 currencies). Outbound request fields are not
+    validated client-side — the gateway owns that rule too.
 11. **Time zone for `billDate` / `dueDate`** (`yyyy-MM-dd`). Bills and
     dueDates without a TZ are ambiguous near midnight — is it user-local TZ,
     Atome operational TZ, or UTC?
@@ -716,9 +717,11 @@ list APIs land.
 16. **`periodType` enumeration.** Spec lists `1, 3, 6, 9, 12` as examples.
     Is the set fixed or merchant-configurable? Affects whether we make it a
     typed enum in Go.
-17. **`subOrders[].periodType`.** Both the order and each sub-order have
-    `periodType`. Must they match, or can sub-orders carry independent
-    tenors (and if so, how do they reconcile with the order-level tenor)?
+17. **`subOrders[].periodType`.** **RESOLVED 2026-11-19** — the
+    order-level `periodType` is the only tenor source. A sub-order
+    `periodType` is optional, and when sent on `/auth`, `/capture`, or
+    `/reAuth` it must equal the order-level value; otherwise the
+    gateway rejects the request with `PARAMS_WRONG`.
 18. **HTTP 500 retry semantics.** Spec says "retry up to three times before
     giving up." Confirm interval and whether the partner is expected to
     re-sign each retry.

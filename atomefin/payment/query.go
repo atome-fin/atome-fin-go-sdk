@@ -40,9 +40,6 @@ func (s *Service) QueryAuth(ctx context.Context, requestID, externalReferenceUID
 	if err := s.checkConfigured(); err != nil {
 		return nil, err
 	}
-	if err := validateQueryParams(requestID, externalReferenceUID); err != nil {
-		return nil, err
-	}
 	q := url.Values{
 		"requestId":            []string{requestID},
 		"externalReferenceUid": []string{externalReferenceUID},
@@ -61,9 +58,6 @@ func (s *Service) QueryAuth(ctx context.Context, requestID, externalReferenceUID
 // Spec endpoint: GET /query-capture?externalReferenceUid=<x>&requestId=<y>
 func (s *Service) QueryCapture(ctx context.Context, requestID, externalReferenceUID string) (*CaptureResponse, error) {
 	if err := s.checkConfigured(); err != nil {
-		return nil, err
-	}
-	if err := validateQueryParams(requestID, externalReferenceUID); err != nil {
 		return nil, err
 	}
 	q := url.Values{
@@ -86,9 +80,6 @@ func (s *Service) QueryVoidAuth(ctx context.Context, requestID, externalReferenc
 	if err := s.checkConfigured(); err != nil {
 		return nil, err
 	}
-	if err := validateQueryParams(requestID, externalReferenceUID); err != nil {
-		return nil, err
-	}
 	q := url.Values{
 		"requestId":            []string{requestID},
 		"externalReferenceUid": []string{externalReferenceUID},
@@ -108,9 +99,6 @@ func (s *Service) QueryReAuth(ctx context.Context, requestID, externalReferenceU
 	if err := s.checkConfigured(); err != nil {
 		return nil, err
 	}
-	if err := validateQueryParams(requestID, externalReferenceUID); err != nil {
-		return nil, err
-	}
 	q := url.Values{
 		"requestId":            []string{requestID},
 		"externalReferenceUid": []string{externalReferenceUID},
@@ -122,9 +110,38 @@ func (s *Service) QueryReAuth(ctx context.Context, requestID, externalReferenceU
 	return &resp, nil
 }
 
-// validateQueryParams enforces the spec's `requestId` (≤64 chars,
-// non-empty) and `externalReferenceUid` (non-empty) constraints.
-// Both are spec-required on the Query* GETs.
+// invokeGET is the GET counterpart of invoke. Calls
+// Client.DoSignedGET (which signs the canonical query, sets the wire
+// query to the same bytes, and runs the standard retry/observer
+// pipeline) and decodes the 2xx body into out.
+func (s *Service) invokeGET(ctx context.Context, op string, q url.Values, out any) error {
+	if s == nil || s.c == nil {
+		return errors.New("atome-fin/payment: nil Service or Client")
+	}
+	resp, err := s.c.DoSignedGET(ctx, op, q)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	if uerr := json.Unmarshal(resp.Body, out); uerr != nil {
+		return &atomefin.TransportError{
+			Op:  "unmarshal",
+			URL: op,
+			Err: fmt.Errorf("decode %s response: %w", op, uerr),
+		}
+	}
+	return nil
+}
+
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
+
 func validateQueryParams(requestID, externalReferenceUID string) error {
 	if requestID == "" {
 		return &atomefin.ValidationError{
@@ -148,31 +165,6 @@ func validateQueryParams(requestID, externalReferenceUID string) error {
 		return &atomefin.ValidationError{
 			Field:   "externalReferenceUid",
 			Message: "exceeds spec maxlength 64",
-		}
-	}
-	return nil
-}
-
-// invokeGET is the GET counterpart of invoke. Calls
-// Client.DoSignedGET (which signs the canonical query, sets the wire
-// query to the same bytes, and runs the standard retry/observer
-// pipeline) and decodes the 2xx body into out.
-func (s *Service) invokeGET(ctx context.Context, op string, q url.Values, out any) error {
-	if s == nil || s.c == nil {
-		return errors.New("atome-fin/payment: nil Service or Client")
-	}
-	resp, err := s.c.DoSignedGET(ctx, op, q)
-	if err != nil {
-		return err
-	}
-	if out == nil {
-		return nil
-	}
-	if uerr := json.Unmarshal(resp.Body, out); uerr != nil {
-		return &atomefin.TransportError{
-			Op:  "unmarshal",
-			URL: op,
-			Err: fmt.Errorf("decode %s response: %w", op, uerr),
 		}
 	}
 	return nil

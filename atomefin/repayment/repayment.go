@@ -73,9 +73,6 @@ func (s *Service) Repayment(ctx context.Context, req *RepaymentParam) (*Repaymen
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validateRepayment(req); err != nil {
-		return nil, err
-	}
 
 	body, err := atomefin.MarshalSigning(req)
 	if err != nil {
@@ -106,35 +103,11 @@ func (s *Service) Repayment(ctx context.Context, req *RepaymentParam) (*Repaymen
 //
 // Spec endpoint: GET /repayment-result?requestId=<id>&externalReferenceUid=<uid>
 //
-// Both query parameters are spec-required; passing an empty string
-// for either rejects locally without a network round-trip.
+// Both query parameters are spec-required. The SDK sends them
+// verbatim and leaves validation to the gateway.
 func (s *Service) QueryRepayment(ctx context.Context, requestID, externalReferenceUID string) (*RepaymentResponse, error) {
 	if err := s.checkConfigured(); err != nil {
 		return nil, err
-	}
-	if requestID == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "requestId",
-			Message: "required (the requestId from the prior /repayment-request submission)",
-		}
-	}
-	if len(requestID) > 64 {
-		return nil, &atomefin.ValidationError{
-			Field:   "requestId",
-			Message: "exceeds spec maxlength 64",
-		}
-	}
-	if externalReferenceUID == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "required",
-		}
-	}
-	if len(externalReferenceUID) > 64 {
-		return nil, &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "exceeds spec maxlength 64",
-		}
 	}
 
 	q := url.Values{
@@ -204,10 +177,13 @@ func (s *Service) RepaymentPollUntilTerminal(ctx context.Context, req *Repayment
 	)
 }
 
-// validateRepayment is the small client-side guard. Server-level
-// validation still rules; this lets partners surface common mistakes
-// locally (empty required fields, requestId length) without a
-// network round-trip.
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
+
 func validateRepayment(req *RepaymentParam) error {
 	if req.RequestID == "" {
 		return &atomefin.ValidationError{Field: "requestId", Message: "required"}

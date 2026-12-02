@@ -124,121 +124,78 @@ func TestService_PaymentPlan_4xxBecomesAPIError(t *testing.T) {
 
 // ---------- Validation table ----------
 
-func TestPaymentPlan_Validate_TableDriven(t *testing.T) {
+func TestPaymentPlan_PassesMalformedFieldsThrough(t *testing.T) {
+	var gotBody string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on validation failure")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
 	svc := payment.New(c)
 
 	cases := []struct {
-		name      string
-		req       *payment.PaymentPlanRequest
-		wantField string
+		name string
+		req  *payment.PaymentPlanRequest
+		want string
 	}{
-		{"nil-request", nil, "request"},
-		{"missing-externalReferenceUid", &payment.PaymentPlanRequest{
-			RequestID:   "r",
-			Mode:        payment.PaymentPlanModeAsk,
-			TotalAmount: 1,
-			SubOrders:   []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			ExtendInfo:  &payment.CheckoutExtendInfo{OrderType: payment.OrderTypeGrabFood},
-			Sessionid:   "s",
-		}, "externalReferenceUid"},
-		{"missing-mode", &payment.PaymentPlanRequest{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			TotalAmount:          1,
-			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			ExtendInfo:           &payment.CheckoutExtendInfo{OrderType: payment.OrderTypeGrabFood},
-		}, "mode"},
-		{"invalid-mode", &payment.PaymentPlanRequest{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
+		{"missing-and-invalid-mode", &payment.PaymentPlanRequest{
+			ExternalReferenceUID: "",
 			Mode:                 payment.PaymentPlanMode("invalid"),
-			TotalAmount:          1,
-			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			ExtendInfo:           &payment.CheckoutExtendInfo{OrderType: payment.OrderTypeGrabFood},
-		}, "mode"},
-		{"zero-totalAmount", &payment.PaymentPlanRequest{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			Mode:                 payment.PaymentPlanModeAsk,
 			TotalAmount:          0,
-			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			ExtendInfo:           &payment.CheckoutExtendInfo{OrderType: payment.OrderTypeGrabFood},
-			Sessionid:            "s",
-		}, "totalAmount"},
-		{"empty-subOrders", &payment.PaymentPlanRequest{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			Mode:                 payment.PaymentPlanModeAsk,
-			TotalAmount:          1,
 			SubOrders:            []payment.PlanSubOrder{},
-			ExtendInfo:           &payment.CheckoutExtendInfo{OrderType: payment.OrderTypeGrabFood},
-			Sessionid:            "s",
-		}, "subOrders"},
-		{"sum-mismatch", &payment.PaymentPlanRequest{
-			RequestID:            "r",
+			ExtendInfo:           &payment.CheckoutExtendInfo{},
+		}, `"mode":"invalid"`},
+		{"sum-mismatch-and-missing-skus", &payment.PaymentPlanRequest{
 			ExternalReferenceUID: "u",
 			Mode:                 payment.PaymentPlanModeAsk,
 			TotalAmount:          1000,
-			SubOrders: func() []payment.PlanSubOrder {
-				so := specSamplePlanSubOrder(999)
-				return []payment.PlanSubOrder{so}
-			}(),
-			ExtendInfo: &payment.CheckoutExtendInfo{OrderType: payment.OrderTypeGrabFood},
-			Sessionid:  "s",
-		}, "totalAmount"},
-		{"missing-extendInfo", &payment.PaymentPlanRequest{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			Mode:                 payment.PaymentPlanModeAsk,
-			TotalAmount:          1,
-			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			Sessionid:            "s",
-		}, "extendInfo"},
-		{"missing-orderType", &payment.PaymentPlanRequest{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			Mode:                 payment.PaymentPlanModeAsk,
-			TotalAmount:          1,
-			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			ExtendInfo:           &payment.CheckoutExtendInfo{},
-			Sessionid:            "s",
-		}, "extendInfo.orderType"},
-		{"mart-missing-skuInfos", &payment.PaymentPlanRequest{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			Mode:                 payment.PaymentPlanModeAsk,
-			TotalAmount:          1,
-			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
+			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(999)},
 			ExtendInfo: &payment.CheckoutExtendInfo{
-				OrderType: payment.OrderTypeGrabMart,
-				MainOrderExtendInfos: []payment.MainOrderExtendInfo{{
-					MerchantID: "merchant-1",
-				}},
+				OrderType:            payment.OrderTypeGrabMart,
+				MainOrderExtendInfos: []payment.MainOrderExtendInfo{{MerchantID: "merchant-1"}},
 			},
-		}, "skuInfos"},
-		{"mart-missing-skuId", &payment.PaymentPlanRequest{
-			RequestID:            "r",
-			ExternalReferenceUID: "u",
-			Mode:                 payment.PaymentPlanModeAsk,
-			TotalAmount:          1,
-			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			ExtendInfo: &payment.CheckoutExtendInfo{
-				OrderType: payment.OrderTypeGrabMart,
-				MainOrderExtendInfos: []payment.MainOrderExtendInfo{{
-					MerchantID: "merchant-1",
-					SkuInfos:   []payment.SkuInfo{{Amount: 1}},
-				}},
-			},
-		}, "skuId"},
+			Sessionid: strings.Repeat("s", 65),
+		}, `"totalAmount":1000`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.PaymentPlan(context.Background(), tc.req)
-			mustValidationError(t, err, tc.wantField)
+			if _, err := svc.PaymentPlan(context.Background(), tc.req); err != nil {
+				t.Fatalf("PaymentPlan: %v; want pass-through", err)
+			}
+			if !strings.Contains(gotBody, tc.want) {
+				t.Errorf("body missing %q: %s", tc.want, gotBody)
+			}
 		})
+	}
+}
+
+func TestPaymentPlan_NilRequest(t *testing.T) {
+	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
+	if _, err := payment.New(c).PaymentPlan(context.Background(), nil); err == nil {
+		t.Fatal("expected error for nil request")
+	}
+}
+
+func TestPaymentPlan_NewOrderTypes(t *testing.T) {
+	for _, orderType := range []payment.PaymentOrderType{
+		payment.OrderTypeDigitalGoods,
+		payment.OrderTypeDineOut,
+		payment.OrderTypeExpress,
+	} {
+		req := &payment.PaymentPlanRequest{
+			ExternalReferenceUID: "u",
+			Mode:                 payment.PaymentPlanModeAsk,
+			TotalAmount:          100000,
+			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(100000)},
+			ExtendInfo:           &payment.CheckoutExtendInfo{OrderType: orderType},
+		}
+		body, err := atomefin.MarshalSigning(req)
+		if err != nil {
+			t.Fatalf("%s marshal: %v", orderType, err)
+		}
+		if !strings.Contains(string(body), `"orderType":"`+string(orderType)+`"`) {
+			t.Errorf("%s: body = %s", orderType, body)
+		}
 	}
 }
 

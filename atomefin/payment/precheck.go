@@ -14,7 +14,8 @@ import (
 type PaymentPreCheckRequest struct {
 	// ExternalReferenceUID is the partner's user identifier.
 	ExternalReferenceUID string `json:"externalReferenceUid"`
-	// TotalAmount in minor units; Σ(SubOrders[].Amount) must equal.
+	// TotalAmount in minor units. The gateway enforces the
+	// Σ(SubOrders[].Amount) sum rule.
 	TotalAmount atomefin.Amount `json:"totalAmount"`
 	// SubOrders enumerates the cart contents to evaluate (PlanSubOrder shape).
 	SubOrders []PlanSubOrder `json:"subOrders,omitempty"`
@@ -24,9 +25,8 @@ type PaymentPreCheckRequest struct {
 	// RequestID is client-side only for idempotency logging; not in the
 	// spec body. Populated by the SDK when empty before the network call.
 	RequestID string `json:"-"`
-	// PeriodType is client-side only. It is inferred from the optional
-	// sub-order periodType when present, then used for the partner-side
-	// IDR minimum-amount validation. It is not serialized.
+	// PeriodType is client-side only and retained for source
+	// compatibility. It is not inferred, validated, or serialized.
 	PeriodType int `json:"-"`
 }
 
@@ -81,9 +81,6 @@ func (s *Service) PaymentPreCheck(ctx context.Context, req *PaymentPreCheckReque
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validatePaymentPreCheckRequest(req); err != nil {
-		return nil, err
-	}
 
 	body, err := atomefin.MarshalSigning(req)
 	if err != nil {
@@ -103,6 +100,13 @@ func (s *Service) PaymentPreCheck(ctx context.Context, req *PaymentPreCheckReque
 	}
 	return &out, nil
 }
+
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
 
 func validatePaymentPreCheckRequest(req *PaymentPreCheckRequest) error {
 	if req.ExternalReferenceUID == "" {

@@ -67,9 +67,6 @@ func (s *Service) Bills(ctx context.Context, params *BillsParams) (*BillsRespons
 	if params == nil {
 		params = &BillsParams{}
 	}
-	if err := validateBillsParams(params); err != nil {
-		return nil, err
-	}
 
 	q := buildBillsQuery(params)
 	resp, err := s.c.DoSignedGET(ctx, "/bills", q)
@@ -112,9 +109,6 @@ func (s *Service) BillDetailWithParams(ctx context.Context, params *BillDetailPa
 	if params == nil {
 		return nil, &atomefin.ValidationError{Field: "request", Message: "nil BillDetailParams"}
 	}
-	if err := validateBillDetailParams(params); err != nil {
-		return nil, err
-	}
 	q := buildBillDetailQuery(params)
 	resp, err := s.c.DoSignedGET(ctx, "/billDetail", q)
 	if err != nil {
@@ -131,31 +125,6 @@ func (s *Service) BillDetailWithParams(ctx context.Context, params *BillDetailPa
 	return &out, nil
 }
 
-func validateBillDetailParams(p *BillDetailParams) error {
-	if p.BillID == "" {
-		return &atomefin.ValidationError{
-			Field:   "billId",
-			Message: "required (format yyyyMM, e.g. \"202607\")",
-		}
-	}
-	if p.ExternalReferenceUID == "" {
-		return &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "required (the partner-side user identifier)",
-		}
-	}
-	if p.Start < 0 {
-		return &atomefin.ValidationError{Field: "start", Message: "must be >= 0 (0 omits the param and uses server default 1)"}
-	}
-	if p.Count < 0 {
-		return &atomefin.ValidationError{Field: "count", Message: "must be >= 0 (0 omits the param and uses server default 10)"}
-	}
-	if p.Count > MaxCount {
-		return &atomefin.ValidationError{Field: "count", Message: "must be <= 50"}
-	}
-	return nil
-}
-
 // BillsUnpaid retrieves the partner's unpaid bill summary.
 func (s *Service) BillsUnpaid(ctx context.Context, params *BillsUnpaidParams) (*BillUnpaidResponse, error) {
 	if err := s.checkConfigured(); err != nil {
@@ -163,9 +132,6 @@ func (s *Service) BillsUnpaid(ctx context.Context, params *BillsUnpaidParams) (*
 	}
 	if params == nil {
 		params = &BillsUnpaidParams{}
-	}
-	if err := validateBillsUnpaidParams(params); err != nil {
-		return nil, err
 	}
 
 	q := buildBillsUnpaidQuery(params)
@@ -195,28 +161,6 @@ func (s *Service) BillsAll(ctx context.Context, params *BillsParams) ([]BillsRes
 		return nil, err
 	}
 	return resp.Data, nil
-}
-
-// ---------- Validation ----------
-
-func validateBillsParams(p *BillsParams) error {
-	if p.ExternalReferenceUID == "" {
-		return &atomefin.ValidationError{Field: "externalReferenceUid", Message: "required"}
-	}
-	if p.StartMonth == "" {
-		return &atomefin.ValidationError{Field: "startMonth", Message: "required"}
-	}
-	if p.EndMonth == "" {
-		return &atomefin.ValidationError{Field: "endMonth", Message: "required"}
-	}
-	return nil
-}
-
-func validateBillsUnpaidParams(p *BillsUnpaidParams) error {
-	if p.ExternalReferenceUID == "" {
-		return &atomefin.ValidationError{Field: "externalReferenceUid", Message: "required"}
-	}
-	return nil
 }
 
 // ---------- Query construction ----------
@@ -267,4 +211,56 @@ func buildBillsUnpaidQuery(p *BillsUnpaidParams) url.Values {
 		q.Set("externalReferenceUid", p.ExternalReferenceUID)
 	}
 	return q
+}
+
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
+
+func validateBillsParams(p *BillsParams) error {
+	if p.ExternalReferenceUID == "" {
+		return &atomefin.ValidationError{Field: "externalReferenceUid", Message: "required"}
+	}
+	if p.StartMonth == "" {
+		return &atomefin.ValidationError{Field: "startMonth", Message: "required"}
+	}
+	if p.EndMonth == "" {
+		return &atomefin.ValidationError{Field: "endMonth", Message: "required"}
+	}
+	return nil
+}
+
+func validateBillDetailParams(p *BillDetailParams) error {
+	if p.BillID == "" {
+		return &atomefin.ValidationError{
+			Field:   "billId",
+			Message: "required (format yyyyMM, e.g. \"202607\")",
+		}
+	}
+	if p.ExternalReferenceUID == "" {
+		return &atomefin.ValidationError{
+			Field:   "externalReferenceUid",
+			Message: "required (the partner-side user identifier)",
+		}
+	}
+	if p.Start < 0 {
+		return &atomefin.ValidationError{Field: "start", Message: "must be >= 0 (0 omits the param and uses server default 1)"}
+	}
+	if p.Count < 0 {
+		return &atomefin.ValidationError{Field: "count", Message: "must be >= 0 (0 omits the param and uses server default 10)"}
+	}
+	if p.Count > MaxCount {
+		return &atomefin.ValidationError{Field: "count", Message: "must be <= 50"}
+	}
+	return nil
+}
+
+func validateBillsUnpaidParams(p *BillsUnpaidParams) error {
+	if p.ExternalReferenceUID == "" {
+		return &atomefin.ValidationError{Field: "externalReferenceUid", Message: "required"}
+	}
+	return nil
 }

@@ -2,6 +2,7 @@ package repayment_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,119 +11,48 @@ import (
 	"github.com/atome-fin/atome-fin-go-sdk/atomefin/repayment"
 )
 
-// ---------- Repayment validation table ----------
+// ---------- Pass-through ----------
 
-func TestRepayment_Validate_TableDriven(t *testing.T) {
+func TestRepayment_PassesMalformedFieldsThrough(t *testing.T) {
+	var gotBody string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached when validation rejects")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
-	svc := repayment.New(c)
-
-	cases := []struct {
-		name      string
-		req       *repayment.RepaymentParam
-		wantField string
-	}{
-		{
-			name:      "nil-request",
-			req:       nil,
-			wantField: "request",
-		},
-		{
-			name: "long-requestId",
-			req: &repayment.RepaymentParam{
-				RequestID:            strings.Repeat("a", 65),
-				ExternalReferenceUID: "u",
-				RepaymentAmount:      1,
-				RepaymentApplyTime:   1746662400000,
-			},
-			wantField: "requestId",
-		},
-		{
-			name: "missing-externalReferenceUid",
-			req: &repayment.RepaymentParam{
-				RequestID:          "r",
-				RepaymentAmount:    1,
-				RepaymentApplyTime: 1746662400000,
-			},
-			wantField: "externalReferenceUid",
-		},
-		{
-			name: "long-externalReferenceUid",
-			req: &repayment.RepaymentParam{
-				RequestID:            "r",
-				ExternalReferenceUID: strings.Repeat("u", 65),
-				RepaymentAmount:      1,
-				RepaymentApplyTime:   1746662400000,
-			},
-			wantField: "externalReferenceUid",
-		},
-		{
-			name: "zero-repaymentAmount",
-			req: &repayment.RepaymentParam{
-				RequestID:            "r",
-				ExternalReferenceUID: "u",
-				RepaymentAmount:      0,
-				RepaymentApplyTime:   1746662400000,
-			},
-			wantField: "repaymentAmount",
-		},
-		{
-			name: "negative-repaymentAmount",
-			req: &repayment.RepaymentParam{
-				RequestID:            "r",
-				ExternalReferenceUID: "u",
-				RepaymentAmount:      -1,
-				RepaymentApplyTime:   1746662400000,
-			},
-			wantField: "repaymentAmount",
-		},
-		{
-			name: "zero-repaymentApplyTime",
-			req: &repayment.RepaymentParam{
-				RequestID:            "r",
-				ExternalReferenceUID: "u",
-				RepaymentAmount:      1,
-				RepaymentApplyTime:   0,
-			},
-			wantField: "repaymentApplyTime",
-		},
+	req := &repayment.RepaymentParam{
+		RequestID:            strings.Repeat("a", 65),
+		ExternalReferenceUID: "",
+		RepaymentAmount:      0,
+		RepaymentApplyTime:   0,
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.Repayment(context.Background(), tc.req)
-			mustValidationError(t, err, tc.wantField)
-		})
+	if _, err := repayment.New(c).Repayment(context.Background(), req); err != nil {
+		t.Fatalf("Repayment: %v; want pass-through", err)
+	}
+	if !strings.Contains(gotBody, `"repaymentAmount":0`) {
+		t.Errorf("body missing zero repaymentAmount: %s", gotBody)
 	}
 }
 
-// ---------- QueryRepayment validation ----------
-
-func TestQueryRepayment_Validate(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached when validation rejects")
-	})))
-	svc := repayment.New(c)
-
-	cases := []struct {
-		name      string
-		reqID     string
-		extUID    string
-		wantField string
-	}{
-		{"empty-requestId", "", "u-1", "requestId"},
-		{"long-requestId", strings.Repeat("a", 65), "u-1", "requestId"},
-		{"empty-externalReferenceUid", "r-1", "", "externalReferenceUid"},
-		{"long-externalReferenceUid", "r-1", strings.Repeat("u", 65), "externalReferenceUid"},
+func TestRepayment_NilRequest(t *testing.T) {
+	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
+	if _, err := repayment.New(c).Repayment(context.Background(), nil); err == nil {
+		t.Fatal("expected error for nil request")
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.QueryRepayment(context.Background(), tc.reqID, tc.extUID)
-			if err == nil {
-				t.Fatalf("QueryRepayment(%q,%q) must reject", tc.reqID, tc.extUID)
-			}
-			mustValidationError(t, err, tc.wantField)
-		})
+}
+
+func TestQueryRepayment_PassesEmptyAndLongParamsThrough(t *testing.T) {
+	var gotQuery string
+	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
+	})))
+	long := strings.Repeat("a", 65)
+	if _, err := repayment.New(c).QueryRepayment(context.Background(), long, ""); err != nil {
+		t.Fatalf("QueryRepayment: %v; want pass-through", err)
+	}
+	if !strings.Contains(gotQuery, "requestId="+long) || !strings.Contains(gotQuery, "externalReferenceUid=") {
+		t.Errorf("RawQuery = %q; want unvalidated params", gotQuery)
 	}
 }
 

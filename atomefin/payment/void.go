@@ -55,15 +55,19 @@ func (s *Service) VoidAuth(ctx context.Context, req *VoidAuthRequest) (*VoidAuth
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validateVoidAuthRequest(req); err != nil {
-		return nil, err
-	}
 	var resp VoidAuthResponse
 	if err := s.invoke(ctx, "/voidAuth", req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
+
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
 
 func validateVoidAuthRequest(req *VoidAuthRequest) error {
 	if req.RequestID == "" {

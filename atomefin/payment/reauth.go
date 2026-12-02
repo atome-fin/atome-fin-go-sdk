@@ -18,7 +18,8 @@ type ReAuthRequest struct {
 	AuthOrderID string `json:"authOrderId"`
 	// TotalAmount is the new order total in minor units.
 	TotalAmount atomefin.Amount `json:"totalAmount"`
-	// PeriodType must match the original /auth period type.
+	// PeriodType is the order-level tenor and the only tenor source.
+	// A sub-order periodType, when sent, must equal it.
 	PeriodType int `json:"periodType"`
 	// SubOrders is the new merchant-dimension sub-order set. Merchant
 	// IDs must match the original authorization.
@@ -73,15 +74,19 @@ func (s *Service) ReAuth(ctx context.Context, req *ReAuthRequest) (*ReAuthRespon
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validateReAuthRequest(req); err != nil {
-		return nil, err
-	}
 	var resp ReAuthResponse
 	if err := s.invoke(ctx, "/reAuth", req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
+
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
 
 func validateReAuthRequest(req *ReAuthRequest) error {
 	if req.RequestID == "" {

@@ -160,50 +160,33 @@ func TestService_PaymentPreCheck_4xxBecomesAPIError(t *testing.T) {
 
 // ---------- Validation table ----------
 
-func TestPaymentPreCheck_Validate_TableDriven(t *testing.T) {
+func TestPaymentPreCheck_PassesMalformedFieldsThrough(t *testing.T) {
+	var gotBody string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on validation failure")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok","data":{"availableCredit":1}}`))
 	})))
 	svc := payment.New(c)
 
-	cases := []struct {
-		name      string
-		req       *payment.PaymentPreCheckRequest
-		wantField string
-	}{
-		{"nil-request", nil, "request"},
-		{"missing-externalReferenceUid", &payment.PaymentPreCheckRequest{
-			TotalAmount: 1,
-			SubOrders:   []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			ExtendInfo:  &payment.PreCheckExtendInfo{OrderType: payment.OrderTypeGrabFood},
-		}, "externalReferenceUid"},
-		{"zero-totalAmount", &payment.PaymentPreCheckRequest{
-			ExternalReferenceUID: "u",
-			TotalAmount:          0,
-			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			ExtendInfo:           &payment.PreCheckExtendInfo{OrderType: payment.OrderTypeGrabFood},
-		}, "totalAmount"},
-		{"sum-mismatch", &payment.PaymentPreCheckRequest{
-			ExternalReferenceUID: "u",
-			TotalAmount:          1000,
-			SubOrders: func() []payment.PlanSubOrder {
-				so := specSamplePlanSubOrder(999)
-				return []payment.PlanSubOrder{so}
-			}(),
-			ExtendInfo: &payment.PreCheckExtendInfo{OrderType: payment.OrderTypeGrabFood},
-		}, "totalAmount"},
-		{"bad-orderType", &payment.PaymentPreCheckRequest{
-			ExternalReferenceUID: "u",
-			TotalAmount:          1,
-			SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(1)},
-			ExtendInfo:           &payment.PreCheckExtendInfo{OrderType: "BAD"},
-		}, "extendInfo.orderType"},
+	req := &payment.PaymentPreCheckRequest{
+		ExternalReferenceUID: "",
+		TotalAmount:          1000,
+		SubOrders:            []payment.PlanSubOrder{specSamplePlanSubOrder(999)},
+		ExtendInfo:           &payment.PreCheckExtendInfo{OrderType: "BAD"},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.PaymentPreCheck(context.Background(), tc.req)
-			mustValidationError(t, err, tc.wantField)
-		})
+	if _, err := svc.PaymentPreCheck(context.Background(), req); err != nil {
+		t.Fatalf("PaymentPreCheck: %v; want pass-through", err)
+	}
+	if !strings.Contains(gotBody, `"orderType":"BAD"`) || !strings.Contains(gotBody, `"totalAmount":1000`) {
+		t.Errorf("body missing pass-through fields: %s", gotBody)
+	}
+}
+
+func TestPaymentPreCheck_NilRequest(t *testing.T) {
+	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
+	if _, err := payment.New(c).PaymentPreCheck(context.Background(), nil); err == nil {
+		t.Fatal("expected error for nil request")
 	}
 }
 

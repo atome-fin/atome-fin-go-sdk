@@ -72,9 +72,6 @@ func (s *Service) Refund(ctx context.Context, req *RefundParam) (*RefundResponse
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validateRefund(req); err != nil {
-		return nil, err
-	}
 
 	body, err := atomefin.MarshalSigning(req)
 	if err != nil {
@@ -109,30 +106,6 @@ func (s *Service) Refund(ctx context.Context, req *RefundParam) (*RefundResponse
 func (s *Service) QueryRefund(ctx context.Context, requestID, externalReferenceUID string) (*RefundResponse, error) {
 	if err := s.checkConfigured(); err != nil {
 		return nil, err
-	}
-	if requestID == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "requestId",
-			Message: "required (the requestId from the prior /refund submission)",
-		}
-	}
-	if len(requestID) > 64 {
-		return nil, &atomefin.ValidationError{
-			Field:   "requestId",
-			Message: "exceeds spec maxlength 64",
-		}
-	}
-	if externalReferenceUID == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "required (the partner-side user/account identifier from the prior /refund submission)",
-		}
-	}
-	if len(externalReferenceUID) > 64 {
-		return nil, &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "exceeds spec maxlength 64",
-		}
 	}
 
 	q := url.Values{
@@ -197,17 +170,13 @@ func (s *Service) RefundPollUntilTerminal(ctx context.Context, req *RefundParam,
 	)
 }
 
-// validateRefund is the small client-side guard. Server-level
-// validation still rules; this lets partners surface common
-// mistakes locally (empty required fields, sub-order sum mismatch,
-// requestId length) without a network round-trip.
+// ---------- Retained client-side validators ----------
 //
-// Q25 (partner-pending): the SDK requires
-// `refundAmount == Σ subOrderRefunds[].refundAmount`, mirroring the
-// capture sum-rule. The 2026-05-06 spec snapshot is ambiguous on
-// whether partial refunds (refundAmount < authAmount) are
-// permitted; the conservative validator avoids silent data loss
-// when the spec relaxes. See refund/doc.go.
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
+
 func validateRefund(req *RefundParam) error {
 	if req.RequestID == "" {
 		return &atomefin.ValidationError{Field: "requestId", Message: "required"}

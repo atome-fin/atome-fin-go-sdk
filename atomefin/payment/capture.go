@@ -10,10 +10,9 @@ import (
 //
 // Per DESIGN.md §1.4, /capture must mirror the prior /auth: same
 // AuthOrderID, same TotalAmount, same PeriodType, byte-equal SubOrders.
-// The Service does NOT enforce this — partners typically have only the
-// /auth response in hand at capture time, and over-eager validation
-// would block legitimate retries. Validation focuses on the same set
-// of basic shape rules as AuthRequest.
+// Neither the Service nor the SDK enforces this — partners typically
+// have only the /auth response in hand at capture time, and the
+// gateway owns the mirroring rule.
 type CaptureRequest struct {
 	// RequestID is partner-generated; max 64 chars. New per capture call
 	// (idempotency key).
@@ -29,7 +28,8 @@ type CaptureRequest struct {
 	TotalAmount atomefin.Amount `json:"totalAmount"`
 	// PeriodType must equal the prior /auth PeriodType.
 	PeriodType int `json:"periodType"`
-	// SubOrders must be byte-equal to the prior /auth SubOrders.
+	// SubOrders must mirror the prior /auth set (items, order, amounts).
+	// Any sub-order periodType, when sent, must equal PeriodType.
 	SubOrders []SubOrder `json:"subOrders"`
 	// ExtendInfo carries the request-side extendInfo tree. Required by
 	// the spec because extendInfo.orderType drives risk routing.
@@ -101,9 +101,6 @@ func (s *Service) Capture(ctx context.Context, req *CaptureRequest) (*CaptureRes
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validateCaptureRequest(req); err != nil {
-		return nil, err
-	}
 	var resp CaptureResponse
 	if err := s.invoke(ctx, "/capture", req, &resp); err != nil {
 		return nil, err
@@ -144,6 +141,13 @@ func (s *Service) CapturePollUntilTerminal(ctx context.Context, req *CaptureRequ
 		},
 	)
 }
+
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
 
 func validateCaptureRequest(req *CaptureRequest) error {
 	if req.RequestID == "" {

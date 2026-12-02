@@ -101,77 +101,37 @@ func TestQueryVoidAuth_Success(t *testing.T) {
 	}
 }
 
-// ---------- Validation rejections — common to all three Query methods ----------
+// ---------- Pass-through — Query* sends whatever it is given ----------
 
-func TestQuery_RejectsEmptyRequestID(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on empty requestId")
-	})))
-	svc := payment.New(c)
+// The SDK does not validate request fields; the gateway owns the
+// required/maxLength rules. Empty and over-long values must reach the
+// wire so the partner sees the gateway's canonical error.
 
-	for name, fn := range map[string]func() error{
-		"QueryAuth":     func() error { _, e := svc.QueryAuth(context.Background(), "", "u-1"); return e },
-		"QueryCapture":  func() error { _, e := svc.QueryCapture(context.Background(), "", "u-1"); return e },
-		"QueryVoidAuth": func() error { _, e := svc.QueryVoidAuth(context.Background(), "", "u-1"); return e },
-	} {
-		err := fn()
-		var ve *atomefin.ValidationError
-		if !errors.As(err, &ve) {
-			t.Errorf("%s: err = %v; want *ValidationError", name, err)
-			continue
-		}
-		if !strings.Contains(ve.Field, "requestId") {
-			t.Errorf("%s: err.Field = %q; want requestId", name, ve.Field)
-		}
-	}
-}
+func TestQuery_PassesEmptyAndLongParamsThrough(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
+	}))
+	defer srv.Close()
 
-func TestQuery_RejectsLongRequestID(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on overlong requestId")
-	})))
-	svc := payment.New(c)
+	svc := payment.New(mustClient(t, srv))
 	longID := strings.Repeat("a", 65)
 
 	for name, fn := range map[string]func() error{
-		"QueryAuth":     func() error { _, e := svc.QueryAuth(context.Background(), longID, "u-1"); return e },
-		"QueryCapture":  func() error { _, e := svc.QueryCapture(context.Background(), longID, "u-1"); return e },
-		"QueryVoidAuth": func() error { _, e := svc.QueryVoidAuth(context.Background(), longID, "u-1"); return e },
+		"QueryAuth":     func() error { _, e := svc.QueryAuth(context.Background(), longID, ""); return e },
+		"QueryCapture":  func() error { _, e := svc.QueryCapture(context.Background(), longID, ""); return e },
+		"QueryVoidAuth": func() error { _, e := svc.QueryVoidAuth(context.Background(), longID, ""); return e },
+		"QueryReAuth":   func() error { _, e := svc.QueryReAuth(context.Background(), longID, ""); return e },
 	} {
-		err := fn()
-		var ve *atomefin.ValidationError
-		if !errors.As(err, &ve) {
-			t.Errorf("%s: err = %v; want *ValidationError", name, err)
-			continue
+		if err := fn(); err != nil {
+			t.Fatalf("%s: %v; want pass-through", name, err)
 		}
-		if !strings.Contains(ve.Message, "maxlength") {
-			t.Errorf("%s: err.Message = %q; want maxlength rejection", name, ve.Message)
+		if !strings.Contains(gotQuery, "requestId="+longID) {
+			t.Errorf("%s: RawQuery = %q; want long requestId transmitted", name, gotQuery)
 		}
-	}
-}
-
-// TestQuery_RejectsEmptyExternalReferenceUID exercises the v0.2 fix —
-// externalReferenceUid is spec-required on each Query* GET. Passing
-// empty must be rejected before the network round-trip.
-func TestQuery_RejectsEmptyExternalReferenceUID(t *testing.T) {
-	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on empty externalReferenceUid")
-	})))
-	svc := payment.New(c)
-
-	for name, fn := range map[string]func() error{
-		"QueryAuth":     func() error { _, e := svc.QueryAuth(context.Background(), "r-1", ""); return e },
-		"QueryCapture":  func() error { _, e := svc.QueryCapture(context.Background(), "r-1", ""); return e },
-		"QueryVoidAuth": func() error { _, e := svc.QueryVoidAuth(context.Background(), "r-1", ""); return e },
-	} {
-		err := fn()
-		var ve *atomefin.ValidationError
-		if !errors.As(err, &ve) {
-			t.Errorf("%s: err = %v; want *ValidationError", name, err)
-			continue
-		}
-		if !strings.Contains(ve.Field, "externalReferenceUid") {
-			t.Errorf("%s: err.Field = %q; want externalReferenceUid", name, ve.Field)
+		if !strings.Contains(gotQuery, "externalReferenceUid=") {
+			t.Errorf("%s: RawQuery = %q; want empty externalReferenceUid transmitted", name, gotQuery)
 		}
 	}
 }

@@ -71,9 +71,6 @@ func (s *Service) Transactions(ctx context.Context, params *TransactionsParams) 
 	if params == nil {
 		params = &TransactionsParams{}
 	}
-	if err := validateTransactionsParams(params); err != nil {
-		return nil, err
-	}
 
 	q := buildTransactionsQuery(params)
 	resp, err := s.c.DoSignedGET(ctx, "/transactions", q)
@@ -113,24 +110,6 @@ func (s *Service) Transactions(ctx context.Context, params *TransactionsParams) 
 func (s *Service) TransactionDetail(ctx context.Context, requestID, externalReferenceUID string, transactionType TransactionType) (*TransactionDetailResponse, error) {
 	if err := s.checkConfigured(); err != nil {
 		return nil, err
-	}
-	if requestID == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "requestId",
-			Message: "required (the original payment / refund / repayment requestId)",
-		}
-	}
-	if externalReferenceUID == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "externalReferenceUid",
-			Message: "required (the partner-side user identifier)",
-		}
-	}
-	if transactionType == "" {
-		return nil, &atomefin.ValidationError{
-			Field:   "transactionType",
-			Message: "required (PAYMENT / REFUND / REPAYMENT)",
-		}
 	}
 	q := url.Values{
 		"requestId":            []string{requestID},
@@ -206,33 +185,6 @@ func (s *Service) TransactionsAll(ctx context.Context, params *TransactionsParam
 	return out, nil
 }
 
-// ---------- Validation ----------
-
-func validateTransactionsParams(p *TransactionsParams) error {
-	if p.ExternalReferenceUID == "" {
-		return &atomefin.ValidationError{Field: "externalReferenceUid", Message: "required"}
-	}
-	if p.StartDate == "" {
-		return &atomefin.ValidationError{Field: "startDate", Message: "required"}
-	}
-	if p.EndDate == "" {
-		return &atomefin.ValidationError{Field: "endDate", Message: "required"}
-	}
-	if p.TransactionType == "" {
-		return &atomefin.ValidationError{Field: "transactionType", Message: "required"}
-	}
-	if p.Start < 0 {
-		return &atomefin.ValidationError{Field: "start", Message: "must be >= 0 (0 → default 1)"}
-	}
-	if p.Count < 0 {
-		return &atomefin.ValidationError{Field: "count", Message: "must be >= 0 (0 → default 10)"}
-	}
-	if p.Count > MaxCount {
-		return &atomefin.ValidationError{Field: "count", Message: "must be <= 50"}
-	}
-	return nil
-}
-
 // ---------- Query construction ----------
 
 func buildTransactionsQuery(p *TransactionsParams) url.Values {
@@ -260,4 +212,36 @@ func buildTransactionsQuery(p *TransactionsParams) url.Values {
 		q.Set("endDate", p.EndDate)
 	}
 	return q
+}
+
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
+
+func validateTransactionsParams(p *TransactionsParams) error {
+	if p.ExternalReferenceUID == "" {
+		return &atomefin.ValidationError{Field: "externalReferenceUid", Message: "required"}
+	}
+	if p.StartDate == "" {
+		return &atomefin.ValidationError{Field: "startDate", Message: "required"}
+	}
+	if p.EndDate == "" {
+		return &atomefin.ValidationError{Field: "endDate", Message: "required"}
+	}
+	if p.TransactionType == "" {
+		return &atomefin.ValidationError{Field: "transactionType", Message: "required"}
+	}
+	if p.Start < 0 {
+		return &atomefin.ValidationError{Field: "start", Message: "must be >= 0 (0 → default 1)"}
+	}
+	if p.Count < 0 {
+		return &atomefin.ValidationError{Field: "count", Message: "must be >= 0 (0 → default 10)"}
+	}
+	if p.Count > MaxCount {
+		return &atomefin.ValidationError{Field: "count", Message: "must be <= 50"}
+	}
+	return nil
 }

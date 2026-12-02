@@ -46,7 +46,8 @@
 //   - Q13 — Whether skuId is mandatory (per-merchant vs. per-country).
 //   - Q15 — Semantics of reapplyTime (wall clock vs. retry-after hint).
 //   - Q16 — Whether the periodType set is fixed or merchant-configurable.
-//   - Q17 — Relationship between order-level and sub-order periodType.
+//   - Q17 — RESOLVED 2026-11-19: order-level periodType is authoritative;
+//     a sub-order value, when sent, must match it.
 //
 // Items above only affect type ergonomics (e.g. typed enum vs. raw int) and
 // not the wire shape, so we can land plain int / string types in T3 and

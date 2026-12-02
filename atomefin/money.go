@@ -24,8 +24,8 @@ type Amount = int64
 // Decode policy is **permissive** (forward-compat for future
 // currencies the spec may add): JSON unmarshalling accepts any string
 // because Currency's underlying type is string. Outbound emission is
-// **strict** at the validator layer — request-side helpers reject
-// non-IDR via IsValid before paying the network round-trip.
+// just as permissive: request fields are serialised verbatim and the
+// gateway owns the supported-currency check.
 //
 // Note that v0.1.0 shipped Currency as `type Currency = string`
 // (alias). v0.1.1 promotes it to `type Currency string` (named). For
@@ -45,10 +45,9 @@ const (
 // IsValid reports whether c is a spec-defined currency. As of v0.1.1
 // only CurrencyIDR is valid; future versions may broaden this.
 //
-// Decoding NEVER goes through IsValid — partners that receive an
-// unexpected currency value can still inspect it (forward-compat).
-// The validator on outbound request types calls IsValid to fail fast
-// before transmitting a non-conformant payload.
+// Decoding and encoding NEVER go through IsValid — partners that
+// receive or send an unexpected currency value can still inspect it
+// (forward-compat); the gateway rejects unsupported values.
 func (c Currency) IsValid() bool {
 	switch c {
 	case CurrencyIDR:

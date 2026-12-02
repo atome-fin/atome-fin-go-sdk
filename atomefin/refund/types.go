@@ -10,9 +10,12 @@ import (
 type OrderType = payment.PaymentOrderType
 
 const (
-	OrderTypeTransport = payment.OrderTypeTransport
-	OrderTypeGrabFood  = payment.OrderTypeGrabFood
-	OrderTypeGrabMart  = payment.OrderTypeGrabMart
+	OrderTypeTransport    = payment.OrderTypeTransport
+	OrderTypeGrabFood     = payment.OrderTypeGrabFood
+	OrderTypeGrabMart     = payment.OrderTypeGrabMart
+	OrderTypeDigitalGoods = payment.OrderTypeDigitalGoods
+	OrderTypeDineOut      = payment.OrderTypeDineOut
+	OrderTypeExpress      = payment.OrderTypeExpress
 )
 
 // RefundParam is the POST /refund request body. v0.2.
@@ -32,17 +35,15 @@ type RefundParam struct {
 	// issued against a captured order.
 	OrderID string `json:"orderId"`
 	// RefundAmount is the total refund value in minor units.
-	// Q25 (partner-pending): the SDK's validator currently enforces
-	// RefundAmount == Σ SubOrders[].Amount. Relax once the spec
-	// clarifies partial-refund semantics — see doc.go.
+	// The SDK does not compare it with the sub-order amounts; the
+	// gateway owns that rule.
 	RefundAmount atomefin.Amount `json:"refundAmount"`
 	// SubOrders enumerates which sub-order lines to refund and how
 	// much of each. Required, non-empty. Renamed v0.2.3 from
 	// `SubOrderRefunds` to match the 2026-05-06 spec snapshot.
 	SubOrders []SubOrderRefundRequest `json:"subOrders"`
-	// ExtendInfo carries refund scenario information. Required per
-	// spec (RefundExtendInfo); orderType drives the scenario rules
-	// on subOrders (entry count, merchantId requiredness).
+	// ExtendInfo carries refund scenario information (RefundExtendInfo);
+	// orderType drives the gateway-side scenario rules on subOrders.
 	ExtendInfo *RefundExtendInfo `json:"extendInfo"`
 }
 
@@ -62,8 +63,10 @@ type SubOrderRefundRequest struct {
 	// SubOrderID identifies the line — must match a SubOrderID that
 	// was on the original /capture. Optional per spec.
 	SubOrderID string `json:"subOrderId,omitempty"`
-	// MerchantID is required for GRAB_MART; optional for GRAB_FOOD
-	// and TRANSPORT per spec (SubOrderRefundRequest).
+	// MerchantID is required for GRAB_MART. It is optional for
+	// GRAB_FOOD, TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS;
+	// when sent for those scenarios it is not validated and is echoed
+	// in the refund result.
 	MerchantID string `json:"merchantId,omitempty"`
 	// MerchantName is the merchant display name. Optional per spec
 	// (GRAB_MART sends it; echoed back on the refund result line).
@@ -118,8 +121,8 @@ type RefundResult struct {
 
 // SubOrderRefundInfo is one line in RefundResult.SubOrders —
 // the merchant-dimension refund result. Mirrors the request's
-// SubOrderRefundRequest; merchantId is echoed when sent (required
-// for GRAB_MART per MartSubOrderRefundInfo).
+// SubOrderRefundRequest; merchantId is required for GRAB_MART and
+// echoed only when sent for the other scenarios.
 type SubOrderRefundInfo struct {
 	SubOrderID string `json:"subOrderId,omitempty"`
 	MerchantID string `json:"merchantId,omitempty"`

@@ -227,9 +227,19 @@ tags:
 
     | 2026-10-21 | Credit | `POST /credit-information` non-overlap (GKYC) `applicationEssentialInfo.livenessCheck` is optional. When sent, `result`, `snapshotPhoto`, and `livenessCheckResult01` / `02` / `03` are all optional. |
 
-    | 2026-10-23 | Credit | `POST /credit-information` may collect optional financial information. Grab sends `individualProfile.manuallyEducation`, `workInformation.employerName` / `monthlyIncome` / `jobIndustry` / `jobPosition`, and `emergencyContact.name` / `phone` / `relation`. The other financial objects and fields stay in the schema. Financial-information enum values are examples only; the values Grab sends are agreed with risk control. Added `POST /get-user-tag` for initial screening; `mobileNumber` is plaintext. |
+    | 2026-10-23 | Credit | `POST /credit-information` may collect optional financial information. Grab sends `individualProfile.manuallyEducation`, `workInformation.employerName` / `monthlyIncome` / `jobIndustry` / `jobPosition`, and `emergencyContact.name` / `phone` / `relation`. The other financial objects and fields stay in the schema. Added `POST /get-user-tag` for initial screening; `mobileNumber` is plaintext. |
 
-    | 2026-10-28 | Credit | Renamed `POST /get-user-tag` to `POST /query-user-tag`. Request and response stay the same; `mobileNumber` is still plaintext. |' 
+    | 2026-10-28 | Credit | Renamed `POST /get-user-tag` to `POST /query-user-tag`. Request and response stay the same; `mobileNumber` is still plaintext. |
+
+    | 2026-11-03 | Credit | `POST /credit-information` financial enums now use the values Grab uploads: `individualProfile.manuallyEducation`, `workInformation.monthlyIncome`, `workInformation.jobIndustry`, `workInformation.jobPosition`, and `emergencyContact.relation`. Enums on fields Grab does not send stay examples only. |
+
+    | 2026-11-05 | Payment & Refund | <ol><li>`extendInfo.orderType` adds `DIGITAL_GOODS`, `DINE_OUT`, and `EXPRESS` on `/payment-plan`, `/auth`, `/capture`, and `/reAuth`. Each supports exactly one sub-order, `subOrders[].amount` is required, and `totalAmount` must equal `subOrders[0].amount`.</li><li>`DIGITAL_GOODS`:  Plan requires `mainOrderExtendInfos[].skuInfos[]` `skuId` / `skuName` / `categoryOneName` / `amount`. Auth / capture also require `subOrders[].subOrderId` / `merchantName` and `mainOrderExtendInfos[].merchantName`; `address.shippingName` and `address.shippingAddress` are optional.</li><li>`DINE_OUT`:  Plan requires `subOrders[].merchantId`, `mainOrderExtendInfos[].merchantId`, and SKU `skuId` / `skuName` / `categoryId` / `categoryCodes` / `amount`. Auth / capture also require `subOrders[].subOrderId` / `merchantName` / `merchantCategory` and `riskInfo.tripMetadata.pickupLocation`.</li><li>`EXPRESS`: same as TRANSPORT (no SKU detail).</li><li>`/auth`, `/capture`, and `/reAuth`: `extendInfo.riskInfo.tripMetadata` and its `estimatedDistance` / `pickupLocation` are required for `TRANSPORT` and `EXPRESS` (`TripRiskInfo`).</li><li>`/refund` adds `extendInfo.orderType` `DIGITAL_GOODS`, `DINE_OUT`, and `EXPRESS`; each allows exactly one `subOrders[]` entry. `merchantId` is optional for `DINE_OUT` (same as GRAB_FOOD); required for `DIGITAL_GOODS` when the originating `/capture` sent it; `EXPRESS` same as TRANSPORT. Refund results and `/<refundNotifyUrl>` add the matching variants.</li></ol> |
+
+    | 2026-11-18 | Payment & Refund | <ol><li>`/auth`, `/capture`, and `/reAuth`: `mainOrderExtendInfos[].skuInfos[].quantity` is required for `DIGITAL_GOODS` and `DINE_OUT` (`DigitalGoodsAuthCaptureSkuInfo` / `DineOutAuthCaptureSkuInfo`); `/payment-plan` keeps it optional.</li><li>`/refund`: `subOrders[].merchantId` is optional for every single sub-order scenario (`GRAB_FOOD`, `TRANSPORT`, `DIGITAL_GOODS`, `DINE_OUT`, `EXPRESS`). When sent it is not validated and is echoed in the refund result. The earlier `DIGITAL_GOODS` rule (send it when the originating `/capture` sent it) is removed. `GRAB_MART` is unchanged.</li></ol> |
+
+    | 2026-11-19 | Payment | `/auth`, `/capture`, and `/reAuth`: the tenor is taken from the order-level `periodType` only. `subOrders[].periodType` is optional; when sent it must equal the order-level `periodType`, otherwise the request is rejected with `PARAMS_WRONG` (`The periodType of the suborder cannot be different!`). Previously `periodType` on the first sub-order overrode the order-level value. |
+    
+    | 2026-12-02 | Credit | `POST /credit-information` `ocrResult`: `ocrGender`, `ocrReligion`, `ocrMaritalStatus`, `ocrProvince`, `ocrCity`, `ocrDistrict`, `manuallyRt`, `manuallyRw`, and `jobType` are optional. `individualProfile.motherMaidenName` stays optional. Format checks still apply when a value is sent. |'
 
 - name: signature
   description: "We use RSA2(2048 bit) encryption algorithm, and through the exchange of public key certificate to verify the\
@@ -521,9 +531,7 @@ paths:
 
         `individualProfile.manuallyEducation`, `workInformation.employerName`, `workInformation.monthlyIncome`, `workInformation.jobIndustry`, `workInformation.jobPosition`, `emergencyContact.name`, `emergencyContact.phone`, `emergencyContact.relation`.
 
-        These fields stay in the schema and are not sent by Grab: `motherMaidenName`, `maritalStatus`, `emergencyContact_2`, `workInformation.workSince`, `workInformation.payrollPeriod`, `residential`, and `paymentInformation`.<br/>
-
-        Financial-information enum values are **examples only**. The values Grab sends on the fields above are agreed with risk control.
+        These fields stay in the schema and are not sent by Grab: `motherMaidenName`, `maritalStatus`, `emergencyContact_2`, `workInformation.workSince`, `workInformation.payrollPeriod`, `residential`, and `paymentInformation`. Enums on these fields are examples only.
 
         '
       parameters:
@@ -1074,7 +1082,8 @@ paths:
 
 
         **Merchant-dimension sub-orders:** `subOrders` follows the same structure as `/payment-plan`: GRAB_MART uses one entry
-        per merchant; GRAB_FOOD and TRANSPORT use exactly one entry. For TRANSPORT, `totalAmount` must equal `subOrders[0].amount`.
+        per merchant; GRAB_FOOD, TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS use exactly one entry. For TRANSPORT,
+        DIGITAL_GOODS, DINE_OUT, and EXPRESS, `totalAmount` must equal `subOrders[0].amount`.
         **All sub-order fields are optional on `/payment-precheck` for every scenario** (including `merchantId` and `amount`).
         `extendInfo.orderType` is optional on `/payment-precheck`. SKU detail is sent later on `/payment-plan`.
 
@@ -1240,9 +1249,16 @@ paths:
 
 
         **Merchant-dimension sub-orders:** One merchant = one `subOrders[]` entry; SKU details are grouped under
-        `extendInfo.mainOrderExtendInfos[].skuInfos[]`. GRAB_FOOD and TRANSPORT use exactly one sub-order. For TRANSPORT,
-        `totalAmount` must equal `subOrders[0].amount`. Only `merchantId` (GRAB_MART) and `amount` are required on
-        `subOrders[]` — `subOrderId`, `merchantName`, and `merchantCategory` are optional for every payment-plan scenario.
+        `extendInfo.mainOrderExtendInfos[].skuInfos[]`. GRAB_FOOD, TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS use exactly
+        one sub-order. For TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS, `totalAmount` must equal `subOrders[0].amount`.
+        Only `merchantId` (GRAB_MART and DINE_OUT) and `amount` are required on `subOrders[]` — `subOrderId`, `merchantName`,
+        and `merchantCategory` are optional for every payment-plan scenario.
+
+
+        **SKU detail by `orderType`:** GRAB_MART, DIGITAL_GOODS, and DINE_OUT require `extendInfo.mainOrderExtendInfos`;
+        GRAB_FOOD may omit it; TRANSPORT and EXPRESS omit it entirely. DIGITAL_GOODS SKUs require `skuId`, `skuName`,
+        `categoryOneName`, and `amount` (`merchantId` optional). DINE_OUT requires `mainOrderExtendInfos[].merchantId`, and
+        each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, and `amount`.
 
         **Minimum amounts (partner-side validation):** Validate `totalAmount` and each `subOrders[].amount` for the selected
         installment tenor — 1-month: order >= 1 IDR, sub-order >= 1 IDR; 3-month: order >= 20,000 IDR, sub-order >= 3 IDR.
@@ -1385,6 +1401,89 @@ paths:
                       extendInfo:
                         sessionId: SES-20260807003
                         recommendedTenor: 3
+                DIGITAL_GOODS:
+                  summary: DIGITAL_GOODS — single sub-order
+                  description: Exactly one `subOrderInstallmentPlans[]` entry. `merchantId` and `subOrderId` are optional.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      currency: IDR
+                      subOrderInstallmentPlans:
+                        - orderAmount: 100000
+                          installmentPlans:
+                            - totalTenor: 3
+                              orderRepayAmount: 100000
+                              orderInterestAmount: 0
+                              orderDiscountAmount: 0
+                              installmentDetails:
+                                - totalTenor: 3
+                                  currentTenor: 1
+                                  repayAmount: 33334
+                                  principalAmount: 33334
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-04'
+                                  dueDate: '2026-12-04'
+                      extendInfo:
+                        sessionId: SES-20261104001
+                        recommendedTenor: 3
+                DINE_OUT:
+                  summary: DINE_OUT — single sub-order
+                  description: Exactly one `subOrderInstallmentPlans[]` entry. `merchantId` is required, aligned with the request; `subOrderId` is optional.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      currency: IDR
+                      subOrderInstallmentPlans:
+                        - merchantId: MCH-DINEOUT-001
+                          merchantName: Sate Khas Senayan
+                          orderAmount: 250000
+                          installmentPlans:
+                            - totalTenor: 3
+                              orderRepayAmount: 250000
+                              orderInterestAmount: 0
+                              orderDiscountAmount: 0
+                              installmentDetails:
+                                - totalTenor: 3
+                                  currentTenor: 1
+                                  repayAmount: 83334
+                                  principalAmount: 83334
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-04'
+                                  dueDate: '2026-12-04'
+                      extendInfo:
+                        sessionId: SES-20261104002
+                        recommendedTenor: 3
+                EXPRESS:
+                  summary: EXPRESS — single sub-order
+                  description: Same as TRANSPORT. Exactly one `subOrderInstallmentPlans[]` entry. `merchantId` and `subOrderId` are typically omitted.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      currency: IDR
+                      subOrderInstallmentPlans:
+                        - orderAmount: 50000
+                          installmentPlans:
+                            - totalTenor: 1
+                              orderRepayAmount: 50000
+                              orderInterestAmount: 0
+                              orderDiscountAmount: 0
+                              installmentDetails:
+                                - totalTenor: 1
+                                  currentTenor: 1
+                                  repayAmount: 50000
+                                  principalAmount: 50000
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-04'
+                                  dueDate: '2026-12-04'
+                      extendInfo:
+                        sessionId: SES-20261104003
+                        recommendedTenor: 1
         '400':
           description: PARAMS_MISSING、WRONG_PARAMS_FORMAT、PARAMS_WRONG、NOT_FOUND、SESSION_NOT_FOUND
           content:
@@ -1415,10 +1514,26 @@ paths:
 
 
         **Merchant-dimension sub-orders:** One merchant = one `subOrders[]` entry; SKU details are grouped under
-        `extendInfo.mainOrderExtendInfos[].skuInfos[]` for GRAB_MART and GRAB_FOOD only — **TRANSPORT omits `mainOrderExtendInfos` entirely**.
+        `extendInfo.mainOrderExtendInfos[].skuInfos[]` for GRAB_MART, GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT —
+        **TRANSPORT and EXPRESS omit `mainOrderExtendInfos` entirely**.
         GRAB_MART and GRAB_FOOD both require `skuId` on each SKU.
-        GRAB_FOOD auth and capture use exactly one sub-order; `subOrderId` is required.
-        TRANSPORT uses exactly one sub-order and `totalAmount` must equal `subOrders[0].amount`.
+        GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT auth and capture use exactly one sub-order; `subOrderId` is required.
+        TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS use exactly one sub-order and `totalAmount` must equal `subOrders[0].amount`.
+
+
+        **DIGITAL_GOODS / DINE_OUT / EXPRESS (same rules on `/auth`, `/capture`, and `/reAuth`):**
+
+        - **DIGITAL_GOODS:** `subOrders[]` requires `subOrderId` and `merchantName` (`merchantId` optional);
+        `mainOrderExtendInfos[].merchantName` is required; each SKU requires `skuId`, `skuName`, `categoryOneName`, `quantity`, and `amount`.
+        `address.shippingName` and `address.shippingAddress` are optional.
+
+        - **DINE_OUT:** `subOrders[]` requires `subOrderId`, `merchantId`, `merchantName`, and `merchantCategory`;
+        `mainOrderExtendInfos[].merchantId` is required; each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`,
+        `quantity`, and `amount`. `riskInfo.tripMetadata.pickupLocation` is required.
+
+        - **EXPRESS:** Same as TRANSPORT.
+
+        - **TRANSPORT and EXPRESS:** `riskInfo.tripMetadata` is required, including `estimatedDistance` and `pickupLocation`.
 
         **Minimum amounts (partner-side validation):** Validate `totalAmount` and each `subOrders[].amount` for `periodType`
         before submitting — 1-month (`periodType` = 1): order >= 1 IDR, sub-order >= 1 IDR; 3-month (`periodType` = 3):
@@ -1587,6 +1702,94 @@ paths:
                                   billId: '202608'
                                   billDate: '2026-08-07'
                                   dueDate: '2026-09-07'
+                DIGITAL_GOODS:
+                  summary: DIGITAL_GOODS — single sub-order
+                  description: Exactly one entry. `subOrderId` is required; `merchantId` is echoed only when sent.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: AUTH-DIGITAL-20261104001
+                      currency: IDR
+                      authOrderId: AUTH-ORD-20261104001
+                      totalAmount: 100000
+                      status: SUCCESS
+                      subOrderInstallmentPlans:
+                        - subOrderId: SUB-DIGITAL-001
+                          merchantName: Telkomsel
+                          orderAmount: 100000
+                          installmentPlans:
+                            - totalTenor: 3
+                              orderRepayAmount: 100000
+                              orderInterestAmount: 0
+                              installmentDetails:
+                                - subOrderId: SUB-DIGITAL-001
+                                  totalTenor: 3
+                                  currentTenor: 1
+                                  repayAmount: 33334
+                                  principalAmount: 33334
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-04'
+                                  dueDate: '2026-12-04'
+                DINE_OUT:
+                  summary: DINE_OUT — single sub-order
+                  description: Exactly one entry. `subOrderId` and `merchantId` are required.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: AUTH-DINEOUT-20261104001
+                      currency: IDR
+                      authOrderId: AUTH-ORD-20261104002
+                      totalAmount: 250000
+                      status: SUCCESS
+                      subOrderInstallmentPlans:
+                        - subOrderId: SUB-DINEOUT-001
+                          merchantId: MCH-DINEOUT-001
+                          merchantName: Sate Khas Senayan
+                          orderAmount: 250000
+                          installmentPlans:
+                            - totalTenor: 3
+                              orderRepayAmount: 250000
+                              orderInterestAmount: 0
+                              installmentDetails:
+                                - subOrderId: SUB-DINEOUT-001
+                                  totalTenor: 3
+                                  currentTenor: 1
+                                  repayAmount: 83334
+                                  principalAmount: 83334
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-04'
+                                  dueDate: '2026-12-04'
+                EXPRESS:
+                  summary: EXPRESS — single sub-order
+                  description: Same as TRANSPORT. Exactly one entry. `subOrderId` and `merchantId` are typically omitted.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: AUTH-EXPRESS-20261104001
+                      currency: IDR
+                      authOrderId: AUTH-ORD-20261104003
+                      totalAmount: 50000
+                      status: SUCCESS
+                      subOrderInstallmentPlans:
+                        - orderAmount: 50000
+                          installmentPlans:
+                            - totalTenor: 1
+                              orderRepayAmount: 50000
+                              orderInterestAmount: 0
+                              installmentDetails:
+                                - totalTenor: 1
+                                  currentTenor: 1
+                                  repayAmount: 50000
+                                  principalAmount: 50000
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-04'
+                                  dueDate: '2026-12-04'
         '400':
           description: PARAMS_MISSING、WRONG_PARAMS_FORMAT、PARAMS_WRONG、NOT_FOUND、SESSION_NOT_FOUND
           content:
@@ -1733,11 +1936,16 @@ paths:
 
 
         **Merchant-dimension sub-orders:** One merchant = one `subOrders[]` entry; SKU details are grouped under
-        `extendInfo.mainOrderExtendInfos[].skuInfos[]` for GRAB_MART and GRAB_FOOD only — **TRANSPORT omits `mainOrderExtendInfos` entirely**.
+        `extendInfo.mainOrderExtendInfos[].skuInfos[]` for GRAB_MART, GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT —
+        **TRANSPORT and EXPRESS omit `mainOrderExtendInfos` entirely**.
         GRAB_MART and GRAB_FOOD both require `skuId` on each SKU.
-        GRAB_FOOD and TRANSPORT use exactly one sub-order. For TRANSPORT,
-        `totalAmount` must equal `subOrders[0].amount`.
-        GRAB_MART and GRAB_FOOD require `subOrders[].merchantName` on `/capture` (for later display).
+        GRAB_FOOD, TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS use exactly one sub-order. For TRANSPORT, DIGITAL_GOODS,
+        DINE_OUT, and EXPRESS, `totalAmount` must equal `subOrders[0].amount`.
+        GRAB_MART, GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT require `subOrders[].merchantName` on `/capture` (for later display).
+
+        **DIGITAL_GOODS / DINE_OUT / EXPRESS:** Same field rules as `/auth` — see the `/auth` description. DINE_OUT requires
+        `riskInfo.tripMetadata.pickupLocation`; TRANSPORT and EXPRESS require `riskInfo.tripMetadata`; DIGITAL_GOODS makes
+        `address.shippingName` and `address.shippingAddress` optional.
 
         **Minimum amounts (partner-side validation):** Each `subOrders[].amount` must be **>= 1 × tenor** (`periodType`).
         Examples: 1-month (`periodType` = 1) >= 1 IDR; 3-month (`periodType` = 3) >= 3 IDR.
@@ -1898,6 +2106,97 @@ paths:
                                   billId: '202608'
                                   billDate: '2026-08-07'
                                   dueDate: '2026-09-07'
+                DIGITAL_GOODS:
+                  summary: DIGITAL_GOODS — single sub-order
+                  description: Exactly one entry. `subOrderId` is required; `merchantId` is echoed only when sent.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: CAP-DIGITAL-20261104001
+                      currency: IDR
+                      orderId: ORD-20261104001
+                      authOrderId: AUTH-ORD-20261104001
+                      totalAmount: 100000
+                      status: SUCCESS
+                      subOrderInstallmentPlans:
+                        - subOrderId: SUB-DIGITAL-001
+                          merchantName: Telkomsel
+                          orderAmount: 100000
+                          installmentPlans:
+                            - totalTenor: 3
+                              orderRepayAmount: 100000
+                              orderInterestAmount: 0
+                              installmentDetails:
+                                - subOrderId: SUB-DIGITAL-001
+                                  totalTenor: 3
+                                  currentTenor: 1
+                                  repayAmount: 33334
+                                  principalAmount: 33334
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-04'
+                                  dueDate: '2026-12-04'
+                DINE_OUT:
+                  summary: DINE_OUT — single sub-order
+                  description: Exactly one entry. `subOrderId` and `merchantId` are required.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: CAP-DINEOUT-20261104001
+                      currency: IDR
+                      orderId: ORD-20261104002
+                      authOrderId: AUTH-ORD-20261104002
+                      totalAmount: 250000
+                      status: SUCCESS
+                      subOrderInstallmentPlans:
+                        - subOrderId: SUB-DINEOUT-001
+                          merchantId: MCH-DINEOUT-001
+                          merchantName: Sate Khas Senayan
+                          orderAmount: 250000
+                          installmentPlans:
+                            - totalTenor: 3
+                              orderRepayAmount: 250000
+                              orderInterestAmount: 0
+                              installmentDetails:
+                                - subOrderId: SUB-DINEOUT-001
+                                  totalTenor: 3
+                                  currentTenor: 1
+                                  repayAmount: 83334
+                                  principalAmount: 83334
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-04'
+                                  dueDate: '2026-12-04'
+                EXPRESS:
+                  summary: EXPRESS — single sub-order
+                  description: Same as TRANSPORT. Exactly one entry. `subOrderId` and `merchantId` are typically omitted.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: CAP-EXPRESS-20261104001
+                      currency: IDR
+                      orderId: ORD-20261104003
+                      authOrderId: AUTH-ORD-20261104003
+                      totalAmount: 50000
+                      status: SUCCESS
+                      subOrderInstallmentPlans:
+                        - orderAmount: 50000
+                          installmentPlans:
+                            - totalTenor: 1
+                              orderRepayAmount: 50000
+                              orderInterestAmount: 0
+                              installmentDetails:
+                                - totalTenor: 1
+                                  currentTenor: 1
+                                  repayAmount: 50000
+                                  principalAmount: 50000
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-04'
+                                  dueDate: '2026-12-04'
         '400':
           description: PARAMS_MISSING、WRONG_PARAMS_FORMAT、PARAMS_WRONG、NOT_FOUND、CAPTURE_AMOUNT_EXCEED、AUTH_EXPIRED
           content:
@@ -2166,8 +2465,10 @@ paths:
           `/payment-plan`. Later attempts may be rejected with `AUTH_EXPIRED`.
 
         **Merchant-dimension sub-orders:** Same rules as `/auth` / `/capture`. One merchant = one `subOrders[]` entry;
-        SKU details are grouped under `extendInfo.mainOrderExtendInfos[].skuInfos[]` for GRAB_MART and GRAB_FOOD only —
-        **TRANSPORT omits `mainOrderExtendInfos` entirely**.
+        SKU details are grouped under `extendInfo.mainOrderExtendInfos[].skuInfos[]` for GRAB_MART, GRAB_FOOD,
+        DIGITAL_GOODS, and DINE_OUT — **TRANSPORT and EXPRESS omit `mainOrderExtendInfos` entirely**.
+        DIGITAL_GOODS, DINE_OUT, and EXPRESS follow the same field rules as their `/auth` request. For DIGITAL_GOODS,
+        `subOrders[].merchantId` is optional; when sent it must match OA1.
 
         **Minimum amounts (partner-side validation):** Each `subOrders[].amount` must be **>= 1 × tenor** (`periodType`).
         Examples: 1-month (`periodType` = 1) >= 1 IDR; 3-month (`periodType` = 3) >= 3 IDR.
@@ -2305,6 +2606,97 @@ paths:
                                   billId: '202608'
                                   billDate: '2026-08-25'
                                   dueDate: '2026-09-25'
+                DIGITAL_GOODS:
+                  summary: DIGITAL_GOODS — single sub-order, amount changed
+                  description: Exactly one entry. `subOrderId` is required; `merchantId` is echoed only when sent.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: REAUTH-DIGITAL-20261110001
+                      currency: IDR
+                      authOrderId: AUTH-ORD-20261110001
+                      originalAuthOrderId: AUTH-ORD-20261104001
+                      totalAmount: 150000
+                      status: SUCCESS
+                      subOrderInstallmentPlans:
+                        - subOrderId: SUB-DIGITAL-001
+                          merchantName: Telkomsel
+                          orderAmount: 150000
+                          installmentPlans:
+                            - totalTenor: 3
+                              orderRepayAmount: 150000
+                              orderInterestAmount: 0
+                              installmentDetails:
+                                - subOrderId: SUB-DIGITAL-001
+                                  totalTenor: 3
+                                  currentTenor: 1
+                                  repayAmount: 50000
+                                  principalAmount: 50000
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-10'
+                                  dueDate: '2026-12-10'
+                DINE_OUT:
+                  summary: DINE_OUT — single sub-order, amount changed
+                  description: Exactly one entry. `subOrderId` and `merchantId` are required. Merchant matches OA1.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: REAUTH-DINEOUT-20261110001
+                      currency: IDR
+                      authOrderId: AUTH-ORD-20261110002
+                      originalAuthOrderId: AUTH-ORD-20261104002
+                      totalAmount: 300000
+                      status: SUCCESS
+                      subOrderInstallmentPlans:
+                        - subOrderId: SUB-DINEOUT-001
+                          merchantId: MCH-DINEOUT-001
+                          merchantName: Sate Khas Senayan
+                          orderAmount: 300000
+                          installmentPlans:
+                            - totalTenor: 3
+                              orderRepayAmount: 300000
+                              orderInterestAmount: 0
+                              installmentDetails:
+                                - subOrderId: SUB-DINEOUT-001
+                                  totalTenor: 3
+                                  currentTenor: 1
+                                  repayAmount: 100000
+                                  principalAmount: 100000
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-10'
+                                  dueDate: '2026-12-10'
+                EXPRESS:
+                  summary: EXPRESS — single sub-order, amount changed
+                  description: Same as TRANSPORT. Exactly one entry. `subOrderId` and `merchantId` are typically omitted.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: REAUTH-EXPRESS-20261110001
+                      currency: IDR
+                      authOrderId: AUTH-ORD-20261110003
+                      originalAuthOrderId: AUTH-ORD-20261104003
+                      totalAmount: 60000
+                      status: SUCCESS
+                      subOrderInstallmentPlans:
+                        - orderAmount: 60000
+                          installmentPlans:
+                            - totalTenor: 1
+                              orderRepayAmount: 60000
+                              orderInterestAmount: 0
+                              installmentDetails:
+                                - totalTenor: 1
+                                  currentTenor: 1
+                                  repayAmount: 60000
+                                  principalAmount: 60000
+                                  interestAmount: 0
+                                  billId: '202611'
+                                  billDate: '2026-11-10'
+                                  dueDate: '2026-12-10'
         '400':
           description: PARAMS_MISSING、WRONG_PARAMS_FORMAT、PARAMS_WRONG、NOT_FOUND、AUTH_EXPIRED
           content:
@@ -2444,6 +2836,54 @@ paths:
                       currency: IDR
                       subOrders:
                         - totalAmount: 10000
+                DIGITAL_GOODS:
+                  summary: DIGITAL_GOODS — single sub-order
+                  description: Exactly one `subOrders[]` entry. `merchantId` is echoed only when the request sent it.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: REFUND-DIGITAL-20261104001
+                      captureRequestId: CAP-DIGITAL-20261104001
+                      refundId: RF-20261104001
+                      refundAmount: 100000
+                      status: SUCCESS
+                      currency: IDR
+                      subOrders:
+                        - merchantName: Telkomsel
+                          totalAmount: 100000
+                DINE_OUT:
+                  summary: DINE_OUT — single sub-order
+                  description: Exactly one `subOrders[]` entry. `merchantId` and `subOrderId` are optional; `merchantId` is echoed when the request sent it.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: REFUND-DINEOUT-20261104001
+                      captureRequestId: CAP-DINEOUT-20261104001
+                      refundId: RF-20261104002
+                      refundAmount: 50000
+                      status: SUCCESS
+                      currency: IDR
+                      subOrders:
+                        - merchantId: MCH-DINEOUT-001
+                          merchantName: Sate Khas Senayan
+                          totalAmount: 50000
+                EXPRESS:
+                  summary: EXPRESS — single sub-order
+                  description: Same as TRANSPORT. Exactly one `subOrders[]` entry. `merchantId` and `subOrderId` are typically omitted.
+                  value:
+                    code: SUCCESS
+                    message: success
+                    data:
+                      requestId: REFUND-EXPRESS-20261104001
+                      captureRequestId: CAP-EXPRESS-20261104001
+                      refundId: RF-20261104003
+                      refundAmount: 20000
+                      status: SUCCESS
+                      currency: IDR
+                      subOrders:
+                        - totalAmount: 20000
         '400':
           description: PARAMS_MISSING、WRONG_PARAMS_FORMAT、PARAMS_WRONG、NOT_FOUND
           content:
@@ -3675,6 +4115,173 @@ components:
                     tripMetadata:
                       estimatedDistance: 8.5
                       pickupLocation: Grand Indonesia
+            DIGITAL_GOODS-auth:
+              summary: DIGITAL_GOODS — auth
+              description: |
+                **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**.
+                `subOrderId` and `merchantName` are required on the sub-order; `merchantId` is optional.
+                `mainOrderExtendInfos[].merchantName` is required. Each SKU requires `skuId`, `skuName`, `categoryOneName`, `quantity`, and `amount`.
+                `address.shippingName` and `address.shippingAddress` are optional; `address.shippingPhoneNo` is required.
+              value:
+                requestId: AUTH-DIGITAL-20261104001
+                externalReferenceUid: E897321804
+                totalAmount: 100000
+                periodType: 3
+                subOrders:
+                  - subOrderId: SUB-DIGITAL-001
+                    merchantName: Telkomsel
+                    amount: 100000
+                extendInfo:
+                  orderType: DIGITAL_GOODS
+                  mainOrderExtendInfos:
+                    - merchantName: Telkomsel
+                      skuInfos:
+                        - skuId: SKU-DIGITAL-001
+                          skuName: Telkomsel Pulsa 100K
+                          categoryOneName: Mobile Credit
+                          quantity: 1
+                          amount: 100000
+                  creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
+                  deviceInfo:
+                    platform: ANDROID
+                    gps:
+                      longitude: '106.827153'
+                      latitude: '-6.175392'
+                      time: '1620285931000'
+                    device:
+                      deviceId: shgdasjass
+                      isRoot: false
+                      googleAdvertisingId: 38400000-8cf0-11bd-b23d-10cb46e3a0aa
+                      build:
+                        board: goldfish
+                        brand: google
+                        device: generic
+                        manufacturer: Google
+                        model: Pixel 6
+                        product: redfin
+                    wifiList:
+                      - ssid: Office-WiFi
+                    ipAddress:
+                      ethIp: 192.168.0.10
+                      trueIp: 203.0.113.50
+                  address:
+                    shippingPhoneNo: '+628129801929'
+            DINE_OUT-auth:
+              summary: DINE_OUT — auth
+              description: |
+                **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**.
+                `subOrderId`, `merchantId`, `merchantName`, and `merchantCategory` are required on the sub-order.
+                `mainOrderExtendInfos[].merchantId` is required. Each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, `quantity`, and `amount`.
+                `riskInfo.tripMetadata.pickupLocation` is required.
+              value:
+                requestId: AUTH-DINEOUT-20261104001
+                externalReferenceUid: E897321804
+                totalAmount: 250000
+                periodType: 3
+                subOrders:
+                  - subOrderId: SUB-DINEOUT-001
+                    merchantId: MCH-DINEOUT-001
+                    merchantName: Sate Khas Senayan
+                    merchantCategory: RESTAURANT
+                    amount: 250000
+                extendInfo:
+                  orderType: DINE_OUT
+                  mainOrderExtendInfos:
+                    - merchantId: MCH-DINEOUT-001
+                      merchantName: Sate Khas Senayan
+                      skuInfos:
+                        - skuId: SKU-DINEOUT-001
+                          skuName: Dine Out Voucher 250K
+                          categoryId: CAT-DINE-OUT-VOUCHER
+                          categoryOneName: Dine Out
+                          categoryCodes:
+                            - DINE_OUT
+                          quantity: 1
+                          amount: 250000
+                  creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
+                  deviceInfo:
+                    platform: ANDROID
+                    gps:
+                      longitude: '106.827153'
+                      latitude: '-6.175392'
+                      time: '1620285931000'
+                    device:
+                      deviceId: shgdasjass
+                      isRoot: false
+                      googleAdvertisingId: 38400000-8cf0-11bd-b23d-10cb46e3a0aa
+                      build:
+                        board: goldfish
+                        brand: google
+                        device: generic
+                        manufacturer: Google
+                        model: Pixel 6
+                        product: redfin
+                    wifiList:
+                      - ssid: Office-WiFi
+                    ipAddress:
+                      ethIp: 192.168.0.10
+                      trueIp: 203.0.113.50
+                  address:
+                    shippingAddress:
+                      state: DKI Jakarta
+                      city: Jakarta Pusat
+                      district: Menteng
+                      address1: Jl. Kebon Sirih No. 31A
+                    shippingName: Luna Zhang
+                    shippingPhoneNo: '+628129801929'
+                  riskInfo:
+                    tripMetadata:
+                      pickupLocation: Sate Khas Senayan, Jl. Kebon Sirih No. 31A
+            EXPRESS-minimal:
+              summary: EXPRESS — minimal payload (auth)
+              description: 'Same as TRANSPORT. **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**. No `mainOrderExtendInfos`.'
+              value:
+                requestId: AUTH-EXPRESS-20261104001
+                externalReferenceUid: E897321804
+                totalAmount: 50000
+                periodType: 1
+                subOrders:
+                  - amount: 50000
+                extendInfo:
+                  orderType: EXPRESS
+                  creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
+                  deviceInfo:
+                    platform: ANDROID
+                    gps:
+                      longitude: '106.827153'
+                      latitude: '-6.175392'
+                      time: '1620285931000'
+                    device:
+                      deviceId: shgdasjass
+                      isRoot: false
+                      googleAdvertisingId: 38400000-8cf0-11bd-b23d-10cb46e3a0aa
+                      build:
+                        board: goldfish
+                        brand: google
+                        device: generic
+                        manufacturer: Google
+                        model: Pixel 6
+                        product: redfin
+                    wifiList:
+                      - ssid: Office-WiFi
+                    ipAddress:
+                      ethIp: 192.168.0.10
+                      trueIp: 203.0.113.50
+                  address:
+                    shippingAddress:
+                      state: DKI Jakarta
+                      city: Jakarta Selatan
+                      district: Kebayoran Baru
+                      address1: Pondok Indah Mall
+                    shippingName: Pondok Indah Mall
+                    shippingPhoneNo: '+628129801929'
+                  riskInfo:
+                    driverInfo:
+                      averageRating: 4.9
+                      isVerified: true
+                    tripMetadata:
+                      estimatedDistance: 12.3
+                      pickupLocation: Grand Indonesia
     CaptureRequest:
       required: true
       content:
@@ -3877,6 +4484,176 @@ components:
                       isVerified: true
                     tripMetadata:
                       estimatedDistance: 8.5
+                      pickupLocation: Grand Indonesia
+            DIGITAL_GOODS-capture:
+              summary: DIGITAL_GOODS — capture
+              description: |
+                Same rules as `/auth`. **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**.
+                `subOrderId` and `merchantName` are required on the sub-order; `merchantId` is optional.
+                `mainOrderExtendInfos[].merchantName` is required. Each SKU requires `skuId`, `skuName`, `categoryOneName`, `quantity`, and `amount`.
+                `address.shippingName` and `address.shippingAddress` are optional; `address.shippingPhoneNo` is required.
+              value:
+                requestId: CAP-DIGITAL-20261104001
+                externalReferenceUid: E897321804
+                authOrderId: AUTH-ORD-20261104001
+                totalAmount: 100000
+                periodType: 3
+                subOrders:
+                  - subOrderId: SUB-DIGITAL-001
+                    merchantName: Telkomsel
+                    amount: 100000
+                extendInfo:
+                  orderType: DIGITAL_GOODS
+                  mainOrderExtendInfos:
+                    - merchantName: Telkomsel
+                      skuInfos:
+                        - skuId: SKU-DIGITAL-001
+                          skuName: Telkomsel Pulsa 100K
+                          categoryOneName: Mobile Credit
+                          quantity: 1
+                          amount: 100000
+                  creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
+                  deviceInfo:
+                    platform: ANDROID
+                    gps:
+                      longitude: '106.827153'
+                      latitude: '-6.175392'
+                      time: '1620285931000'
+                    device:
+                      deviceId: shgdasjass
+                      isRoot: false
+                      googleAdvertisingId: 38400000-8cf0-11bd-b23d-10cb46e3a0aa
+                      build:
+                        board: goldfish
+                        brand: google
+                        device: generic
+                        manufacturer: Google
+                        model: Pixel 6
+                        product: redfin
+                    wifiList:
+                      - ssid: Office-WiFi
+                    ipAddress:
+                      ethIp: 192.168.0.10
+                      trueIp: 203.0.113.50
+                  address:
+                    shippingPhoneNo: '+628129801929'
+            DINE_OUT-capture:
+              summary: DINE_OUT — capture
+              description: |
+                Same rules as `/auth`. **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**.
+                `subOrderId`, `merchantId`, `merchantName`, and `merchantCategory` are required on the sub-order.
+                `mainOrderExtendInfos[].merchantId` is required. Each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, `quantity`, and `amount`.
+                `riskInfo.tripMetadata.pickupLocation` is required.
+              value:
+                requestId: CAP-DINEOUT-20261104001
+                externalReferenceUid: E897321804
+                authOrderId: AUTH-ORD-20261104002
+                totalAmount: 250000
+                periodType: 3
+                subOrders:
+                  - subOrderId: SUB-DINEOUT-001
+                    merchantId: MCH-DINEOUT-001
+                    merchantName: Sate Khas Senayan
+                    merchantCategory: RESTAURANT
+                    amount: 250000
+                extendInfo:
+                  orderType: DINE_OUT
+                  mainOrderExtendInfos:
+                    - merchantId: MCH-DINEOUT-001
+                      merchantName: Sate Khas Senayan
+                      skuInfos:
+                        - skuId: SKU-DINEOUT-001
+                          skuName: Dine Out Voucher 250K
+                          categoryId: CAT-DINE-OUT-VOUCHER
+                          categoryOneName: Dine Out
+                          categoryCodes:
+                            - DINE_OUT
+                          quantity: 1
+                          amount: 250000
+                  creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
+                  deviceInfo:
+                    platform: ANDROID
+                    gps:
+                      longitude: '106.827153'
+                      latitude: '-6.175392'
+                      time: '1620285931000'
+                    device:
+                      deviceId: shgdasjass
+                      isRoot: false
+                      googleAdvertisingId: 38400000-8cf0-11bd-b23d-10cb46e3a0aa
+                      build:
+                        board: goldfish
+                        brand: google
+                        device: generic
+                        manufacturer: Google
+                        model: Pixel 6
+                        product: redfin
+                    wifiList:
+                      - ssid: Office-WiFi
+                    ipAddress:
+                      ethIp: 192.168.0.10
+                      trueIp: 203.0.113.50
+                  address:
+                    shippingAddress:
+                      state: DKI Jakarta
+                      city: Jakarta Pusat
+                      district: Menteng
+                      address1: Jl. Kebon Sirih No. 31A
+                    shippingName: Luna Zhang
+                    shippingPhoneNo: '+628129801929'
+                  riskInfo:
+                    tripMetadata:
+                      pickupLocation: Sate Khas Senayan, Jl. Kebon Sirih No. 31A
+            EXPRESS-minimal:
+              summary: EXPRESS — minimal payload (capture)
+              description: 'Same as TRANSPORT. **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**. No `mainOrderExtendInfos`.'
+              value:
+                requestId: CAP-EXPRESS-20261104001
+                externalReferenceUid: E897321804
+                authOrderId: AUTH-ORD-20261104003
+                totalAmount: 50000
+                periodType: 1
+                subOrders:
+                  - amount: 50000
+                extendInfo:
+                  orderType: EXPRESS
+                  creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
+                  deviceInfo:
+                    platform: ANDROID
+                    gps:
+                      longitude: '106.827153'
+                      latitude: '-6.175392'
+                      time: '1620285931000'
+                    device:
+                      deviceId: shgdasjass
+                      isRoot: false
+                      googleAdvertisingId: 38400000-8cf0-11bd-b23d-10cb46e3a0aa
+                      build:
+                        board: goldfish
+                        brand: google
+                        device: generic
+                        manufacturer: Google
+                        model: Pixel 6
+                        product: redfin
+                    wifiList:
+                      - ssid: Office-WiFi
+                    ipAddress:
+                      ethIp: 192.168.0.10
+                      trueIp: 203.0.113.50
+                  address:
+                    shippingAddress:
+                      state: DKI Jakarta
+                      city: Jakarta Selatan
+                      district: Kebayoran Baru
+                      address1: Pondok Indah Mall
+                    shippingName: Pondok Indah Mall
+                    shippingPhoneNo: '+628129801929'
+                  riskInfo:
+                    driverInfo:
+                      averageRating: 4.9
+                      isVerified: true
+                    tripMetadata:
+                      estimatedDistance: 12.3
                       pickupLocation: Grand Indonesia
     VoidRequest:
       required: true
@@ -4104,6 +4881,176 @@ components:
                     tripMetadata:
                       estimatedDistance: 10.2
                       pickupLocation: Grand Indonesia
+            DIGITAL_GOODS-changed:
+              summary: DIGITAL_GOODS — SKU / amount changed
+              description: |
+                `authOrderId` is OA1 after `/voidAuth`. Same rules as `/auth`; no `sessionid` header. **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**.
+                `subOrderId` and `merchantName` are required on the sub-order; `merchantId` is optional.
+                `mainOrderExtendInfos[].merchantName` is required. Each SKU requires `skuId`, `skuName`, `categoryOneName`, `quantity`, and `amount`.
+                `address.shippingName` and `address.shippingAddress` are optional; `address.shippingPhoneNo` is required.
+              value:
+                requestId: REAUTH-DIGITAL-20261110001
+                externalReferenceUid: E897321804
+                authOrderId: AUTH-ORD-20261104001
+                totalAmount: 150000
+                periodType: 3
+                subOrders:
+                  - subOrderId: SUB-DIGITAL-001
+                    merchantName: Telkomsel
+                    amount: 150000
+                extendInfo:
+                  orderType: DIGITAL_GOODS
+                  mainOrderExtendInfos:
+                    - merchantName: Telkomsel
+                      skuInfos:
+                        - skuId: SKU-DIGITAL-001
+                          skuName: Telkomsel Pulsa 150K
+                          categoryOneName: Mobile Credit
+                          quantity: 1
+                          amount: 150000
+                  creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
+                  deviceInfo:
+                    platform: ANDROID
+                    gps:
+                      longitude: '106.827153'
+                      latitude: '-6.175392'
+                      time: '1620285931000'
+                    device:
+                      deviceId: shgdasjass
+                      isRoot: false
+                      googleAdvertisingId: 38400000-8cf0-11bd-b23d-10cb46e3a0aa
+                      build:
+                        board: goldfish
+                        brand: google
+                        device: generic
+                        manufacturer: Google
+                        model: Pixel 6
+                        product: redfin
+                    wifiList:
+                      - ssid: Office-WiFi
+                    ipAddress:
+                      ethIp: 192.168.0.10
+                      trueIp: 203.0.113.50
+                  address:
+                    shippingPhoneNo: '+628129801929'
+            DINE_OUT-changed:
+              summary: DINE_OUT — same merchant, amount changed
+              description: |
+                `authOrderId` is OA1 after `/voidAuth`. Same rules as `/auth`; no `sessionid` header. **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**.
+                `subOrderId`, `merchantId`, `merchantName`, and `merchantCategory` are required on the sub-order.
+                `mainOrderExtendInfos[].merchantId` is required. Each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, `quantity`, and `amount`.
+                `riskInfo.tripMetadata.pickupLocation` is required.
+              value:
+                requestId: REAUTH-DINEOUT-20261110001
+                externalReferenceUid: E897321804
+                authOrderId: AUTH-ORD-20261104002
+                totalAmount: 300000
+                periodType: 3
+                subOrders:
+                  - subOrderId: SUB-DINEOUT-001
+                    merchantId: MCH-DINEOUT-001
+                    merchantName: Sate Khas Senayan
+                    merchantCategory: RESTAURANT
+                    amount: 300000
+                extendInfo:
+                  orderType: DINE_OUT
+                  mainOrderExtendInfos:
+                    - merchantId: MCH-DINEOUT-001
+                      merchantName: Sate Khas Senayan
+                      skuInfos:
+                        - skuId: SKU-DINEOUT-001
+                          skuName: Dine Out Voucher 300K
+                          categoryId: CAT-DINE-OUT-VOUCHER
+                          categoryOneName: Dine Out
+                          categoryCodes:
+                            - DINE_OUT
+                          quantity: 1
+                          amount: 300000
+                  creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
+                  deviceInfo:
+                    platform: ANDROID
+                    gps:
+                      longitude: '106.827153'
+                      latitude: '-6.175392'
+                      time: '1620285931000'
+                    device:
+                      deviceId: shgdasjass
+                      isRoot: false
+                      googleAdvertisingId: 38400000-8cf0-11bd-b23d-10cb46e3a0aa
+                      build:
+                        board: goldfish
+                        brand: google
+                        device: generic
+                        manufacturer: Google
+                        model: Pixel 6
+                        product: redfin
+                    wifiList:
+                      - ssid: Office-WiFi
+                    ipAddress:
+                      ethIp: 192.168.0.10
+                      trueIp: 203.0.113.50
+                  address:
+                    shippingAddress:
+                      state: DKI Jakarta
+                      city: Jakarta Pusat
+                      district: Menteng
+                      address1: Jl. Kebon Sirih No. 31A
+                    shippingName: Luna Zhang
+                    shippingPhoneNo: '+628129801929'
+                  riskInfo:
+                    tripMetadata:
+                      pickupLocation: Sate Khas Senayan, Jl. Kebon Sirih No. 31A
+            EXPRESS-changed:
+              summary: EXPRESS — amount changed
+              description: '`authOrderId` is OA1 after `/voidAuth`. Same as TRANSPORT. **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**. No `mainOrderExtendInfos`.'
+              value:
+                requestId: REAUTH-EXPRESS-20261110001
+                externalReferenceUid: E897321804
+                authOrderId: AUTH-ORD-20261104003
+                totalAmount: 60000
+                periodType: 1
+                subOrders:
+                  - amount: 60000
+                extendInfo:
+                  orderType: EXPRESS
+                  creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
+                  deviceInfo:
+                    platform: ANDROID
+                    gps:
+                      longitude: '106.827153'
+                      latitude: '-6.175392'
+                      time: '1620285931000'
+                    device:
+                      deviceId: shgdasjass
+                      isRoot: false
+                      googleAdvertisingId: 38400000-8cf0-11bd-b23d-10cb46e3a0aa
+                      build:
+                        board: goldfish
+                        brand: google
+                        device: generic
+                        manufacturer: Google
+                        model: Pixel 6
+                        product: redfin
+                    wifiList:
+                      - ssid: Office-WiFi
+                    ipAddress:
+                      ethIp: 192.168.0.10
+                      trueIp: 203.0.113.50
+                  address:
+                    shippingAddress:
+                      state: DKI Jakarta
+                      city: Jakarta Selatan
+                      district: Kebayoran Baru
+                      address1: Pondok Indah Mall
+                    shippingName: Pondok Indah Mall
+                    shippingPhoneNo: '+628129801929'
+                  riskInfo:
+                    driverInfo:
+                      averageRating: 4.9
+                      isVerified: true
+                    tripMetadata:
+                      estimatedDistance: 14.1
+                      pickupLocation: Grand Indonesia
     AuthCallbackRequest:
       required: true
       content:
@@ -4242,7 +5189,7 @@ components:
           examples:
             NON_OVERLAP:
               summary: Non-overlap (GKYC or OVO premium)
-              description: 'Requires `individualProfile` and `platformInformation.latestGkycTimeStamp`. `livenessCheck` is optional for GKYC users; when sent, every field inside is optional. `platformInformation` is required. The financial fields in this sample are the ones Grab sends. Enum values in the sample are examples only; the values Grab sends are agreed with risk control. Other financial fields stay in the schema and are omitted here.<br/>
+              description: 'Requires `individualProfile` and `platformInformation.latestGkycTimeStamp`. `livenessCheck` is optional for GKYC users; when sent, every field inside is optional. `platformInformation` is required. The financial fields in this sample are the ones Grab sends. Other financial fields stay in the schema and are omitted here.<br/>
 
                 **platformInformation.creditProfile** sample is for reference only — final JSON structure is agreed during partner integration.
 
@@ -4262,7 +5209,7 @@ components:
                     livenessCheckResult03: XX
                   individualProfile:
                     idType: KTP
-                    manuallyEducation: JUNIOR SCHOOL
+                    manuallyEducation: SMP
                     ocrResult:
                       idNumber: '3173051234567890'
                       fullName: Luna Zhang
@@ -4284,12 +5231,12 @@ components:
                   emergencyContact:
                     name: David Zhang
                     phone: '+6281501122221'
-                    relation: SIBLINGS
+                    relation: Saudara / Sepupu
                   workInformation:
                     employerName: Atome
-                    monthlyIncome: Rp 8.000.001 - 15.000.000
-                    jobIndustry: Finance
-                    jobPosition: STAFF
+                    monthlyIncome: 'Rp. 12,000,001 - Rp. 50,000,000'
+                    jobIndustry: Perantara Keuangan
+                    jobPosition: Karyawan Swasta
                   platformInformation:
                     sceneType: CHECKOUT_PAGE
                     creditProfile: '{"extendedFeatures":[{"key":"crowd_id","value":"encoded_id_1"},{"key":"crowd_date","value":"20240311"}],"modelScores":[{"scoreType":"application_model","scoreValue":31,"version":"v1.0"},{"scoreType":"behavior_model","scoreValue":74,"version":"v1.0"}]}'
@@ -4373,8 +5320,8 @@ components:
                 extendInfo:
                   language: id
             ID-ENUM:
-              summary: Indonesia enum examples
-              description: 'Financial-information enum values in this sample are examples only. The values Grab sends are agreed with risk control.'
+              summary: Indonesia enum values
+              description: 'Enums for fields Grab does not send (`maritalStatus`, `workSince`, `payrollPeriod`, `payDay`) are examples only.'
               value:
                 applicationEssentialInfo:
                   livenessCheck:
@@ -4392,13 +5339,15 @@ components:
                     - SEPARATED
                     - OTHERS
                     manuallyEducation:
-                    - PRIMARY
-                    - JUNIOR SCHOOL
-                    - SENIOR HIGH SCHOOL
-                    - DIPLOMA
-                    - BACHELOR
-                    - MASTER
-                    - PHD DOCTOR
+                    - SD
+                    - SMP
+                    - SMA/SMK
+                    - Diploma
+                    - SARJANA
+                    - MAGISTER
+                    - DOKTOR
+                    - Lainnya
+                    - Badan Hukum
                   platformInformation:
                     sceneType:
                     - PRODUCT_LANDING_PAGE
@@ -4416,14 +5365,12 @@ components:
                     - '3'
                   emergencyContact:
                     relation:
-                    - SPOUSE
-                    - SIBLINGS
-                    - PARENTS
-                    - RELATIVES
-                    - COLLEAGUES
-                    - CHILDREN
-                    - FRIENDS
-                    - OTHERS
+                    - Bapak / Ibu
+                    - Saudara / Sepupu
+                    - Paman / Bibi
+                    - Anak
+                    - Kakek / Nenek
+                    - Suami / Istri
                   workInformation:
                     workSince:
                     - < 1 YEAR
@@ -4432,40 +5379,122 @@ components:
                     - 3 - 5 YEARS
                     - '> 5 YEARS'
                     monthlyIncome:
-                    - '> Rp 50.000.000'
-                    - Rp 25.000.001 - 50.000.000
-                    - Rp 15.000.001 - 25.000.000
-                    - Rp 8.000.001 - 15.000.000
-                    - Rp 5.000.001 - 8.000.000
-                    - Rp 3.000.000 - 5.000.000
+                    - '< Rp. 12,500,000'
+                    - 'Rp. 12,000,001 - Rp. 50,000,000'
+                    - 'Rp. 50,000,001 - Rp. 500,000,000'
+                    - 'Rp. 500,000,001 - RP. 50,000,000,000'
+                    - '> Rp. 50,000,000,000'
                     jobIndustry:
-                    - Agriculture, forestry & fishery
-                    - Mining and excavation
-                    - Oil and gas
-                    - Electricity, gas, and water
-                    - Building
-                    - Hotel and restaurant
-                    - Transportation
-                    - Communication
-                    - Finance
-                    - Government service
-                    - Private services
-                    - Media, film
-                    - Military
-                    - Indonesia national police
-                    - Lawyer firm
-                    - Others
-                    - Education
-                    - Medical services
-                    - Recreation
-                    - Trade
-                    - Manufacturing
+                    - Konsumtif
+                    - Pertanian, Perburuan dan Kehutanan
+                    - Perikanan
+                    - Pertambangan dan Penggalian
+                    - Industri Pengolahan
+                    - Listrik, Gas, dan Air
+                    - Konstruksi
+                    - Perdagangan Besar dan Eceran
+                    - Penyediaan Akomodasi dan Penyediaan Makan Minum
+                    - Transportasi, Pergudangan, dan Komunikasi
+                    - Perantara Keuangan
+                    - Real Estate, Usaha Persewaan, dan Jasa Perusahaan
+                    - Administrasi Pemerintahan, Pertahanan, dan Jaminan Sosial Wajib
+                    - Jasa Pendidikan
+                    - Jasa Kesehatan dan Kegiatan Sosial
+                    - Kegiatan Organisasi Yang Tidak Diklasifikasi Ditempat Lain
+                    - Jasa Perorangan yang Melayani Rumah Tangga
+                    - Badan Internasional dan Badan Ekstra Internasional Lainnya
+                    - Kegiatan yang Belum Jelas Batasannya
+                    - Sektor Ekonomi Bukan Lapangan Usaha
+                    - Rumah Tangga
+                    - Bukan Lapangan Usaha Lainnya
                     jobPosition:
-                    - SUPERVISOR
-                    - DIRECTOR
-                    - MANAGER
-                    - STAFF
-                    - OTHERS
+                    - Pelajar/Mahasiswa
+                    - Ibu Rumah Tangga
+                    - Karyawan BUMD
+                    - PNS
+                    - Karyawan Swasta
+                    - Wiraswasta
+                    - Kepolisian Ri
+                    - Profesional
+                    - Pensiunan
+                    - Akuntan
+                    - Selebriti
+                    - Dosen
+                    - Lain-lain
+                    - Tidak bekerja/bukan pelajar
+                    - Perdagangan
+                    - Petani/Pekebun
+                    - Peternak
+                    - Nelayan/Perikanan
+                    - Industri
+                    - Konstruksi
+                    - Transportasi
+                    - Karyawan Honorer
+                    - Buruh Harian Lepas
+                    - Buruh Tani/Perkebunan
+                    - Buruh Nelayan/Perikanan
+                    - Buruh Peternakan
+                    - Pembantu Rumah Tangga
+                    - Tukang Cukur
+                    - Tukang Listrik
+                    - Tukang Batu
+                    - Tukang Kayu
+                    - Tukang Sol Sepatu
+                    - Tukang Las/Pandai Besi
+                    - Tukang Jahit
+                    - Tukang Gigi
+                    - Penata Rias
+                    - Penata Busana
+                    - Penata Rambut
+                    - Mekanik
+                    - Seniman
+                    - Tabib
+                    - Paraji
+                    - Perancang Busana
+                    - Penterjemah
+                    - Imam Mesjid
+                    - Pendeta
+                    - Pastor
+                    - Wartawan
+                    - Ustadz/Mubaligh
+                    - Juru Masak
+                    - Promotor Acara
+                    - Anggota DPR-RI
+                    - Anggota DPD
+                    - Anggota BPK
+                    - Presiden
+                    - Wakil Presiden
+                    - Anggota Mahkamah Konstitusi
+                    - Anggota Kabinet/Kementerian
+                    - Duta Besar
+                    - Gubernur
+                    - Wakil Gubernur
+                    - Bupati
+                    - Wakil Bupati
+                    - Walikota
+                    - Wakil Walikota
+                    - Anggota DPRD Provinsi
+                    - Anggota DPRD Kabupaten/Kota
+                    - Pilot
+                    - Arsitek
+                    - Konsultan
+                    - Dokter
+                    - Bidan
+                    - Perawat
+                    - Apoteker
+                    - Psikiater/Psikolog
+                    - Penyiar Televisi
+                    - Penyiar Radio
+                    - Pelaut
+                    - Peneliti
+                    - Sopir
+                    - Pialang
+                    - Paranormal
+                    - Pedagang
+                    - Perangkat Desa
+                    - Kepala Desa
+                    - Biarawati
+                    - Badan Hukum
                     payrollPeriod:
                     - DAILY
                     - WEEKLY
@@ -4542,6 +5571,9 @@ components:
               - $ref: '#/components/schemas/MartRefundResult'
               - $ref: '#/components/schemas/FoodRefundResult'
               - $ref: '#/components/schemas/TransportRefundResult'
+              - $ref: '#/components/schemas/DigitalGoodsRefundResult'
+              - $ref: '#/components/schemas/DineOutRefundResult'
+              - $ref: '#/components/schemas/ExpressRefundResult'
     PaymentPlanParam:
       required: true
       content:
@@ -4619,6 +5651,60 @@ components:
                   - amount: 35000
                 extendInfo:
                   orderType: TRANSPORT
+            DIGITAL_GOODS-ask:
+              summary: DIGITAL_GOODS — ask
+              description: '`mode=ask` new quote. **Exactly one** `subOrders[]` entry (only `amount` required); **`totalAmount` must equal `subOrders[0].amount`**. `mainOrderExtendInfos` is required; each SKU requires `skuId`, `skuName`, `categoryOneName`, and `amount`. `merchantId` is optional.'
+              value:
+                externalReferenceUid: E897321804
+                mode: ask
+                totalAmount: 100000
+                subOrders:
+                  - amount: 100000
+                extendInfo:
+                  orderType: DIGITAL_GOODS
+                  mainOrderExtendInfos:
+                    - merchantName: Telkomsel
+                      skuInfos:
+                        - skuId: SKU-DIGITAL-001
+                          skuName: Telkomsel Pulsa 100K
+                          categoryOneName: Mobile Credit
+                          quantity: 1
+                          amount: 100000
+            DINE_OUT-ask:
+              summary: DINE_OUT — ask
+              description: '`mode=ask` new quote. **Exactly one** `subOrders[]` entry; `merchantId` and `amount` are required; **`totalAmount` must equal `subOrders[0].amount`**. `mainOrderExtendInfos` is required with `merchantId`; each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, and `amount`.'
+              value:
+                externalReferenceUid: E897321804
+                mode: ask
+                totalAmount: 250000
+                subOrders:
+                  - merchantId: MCH-DINEOUT-001
+                    merchantName: Sate Khas Senayan
+                    amount: 250000
+                extendInfo:
+                  orderType: DINE_OUT
+                  mainOrderExtendInfos:
+                    - merchantId: MCH-DINEOUT-001
+                      merchantName: Sate Khas Senayan
+                      skuInfos:
+                        - skuId: SKU-DINEOUT-001
+                          skuName: Dine Out Voucher 250K
+                          categoryId: CAT-DINE-OUT-VOUCHER
+                          categoryCodes:
+                            - DINE_OUT
+                          quantity: 1
+                          amount: 250000
+            EXPRESS-minimal:
+              summary: EXPRESS — ask (minimal)
+              description: '`mode=ask` new quote. Same as TRANSPORT — no `mainOrderExtendInfos`. **Exactly one** `subOrders[]` entry; **`totalAmount` must equal `subOrders[0].amount`**.'
+              value:
+                externalReferenceUid: E897321804
+                mode: ask
+                totalAmount: 50000
+                subOrders:
+                  - amount: 50000
+                extendInfo:
+                  orderType: EXPRESS
             GRAB_MART-get:
               summary: GRAB_MART — get cached plan
               description: '`mode=get`. Same body as the prior `ask`. Prefer header `sessionid`; body `sessionId` is also accepted (shown here).'
@@ -4713,6 +5799,45 @@ components:
                 - amount: 10000
                 extendInfo:
                   orderType: TRANSPORT
+            DIGITAL_GOODS:
+              summary: DIGITAL_GOODS refund
+              description: Exactly one sub-order. `merchantId` is required when the original `/capture` sent it; this sample's capture did not.
+              value:
+                requestId: REFUND-DIGITAL-20261104001
+                externalReferenceUid: E897321804
+                orderId: ORD-20261104001
+                refundAmount: 100000
+                subOrders:
+                - merchantName: Telkomsel
+                  amount: 100000
+                extendInfo:
+                  orderType: DIGITAL_GOODS
+            DINE_OUT:
+              summary: DINE_OUT refund
+              description: Exactly one sub-order; only `amount` required. `merchantId` is optional; when sent it is not validated and is echoed in the refund result.
+              value:
+                requestId: REFUND-DINEOUT-20261104001
+                externalReferenceUid: E897321804
+                orderId: ORD-20261104002
+                refundAmount: 50000
+                subOrders:
+                - merchantId: MCH-DINEOUT-001
+                  merchantName: Sate Khas Senayan
+                  amount: 50000
+                extendInfo:
+                  orderType: DINE_OUT
+            EXPRESS:
+              summary: EXPRESS refund
+              description: Same as TRANSPORT. Exactly one sub-order; only `amount` required.
+              value:
+                requestId: REFUND-EXPRESS-20261104001
+                externalReferenceUid: E897321804
+                orderId: ORD-20261104003
+                refundAmount: 20000
+                subOrders:
+                - amount: 20000
+                extendInfo:
+                  orderType: EXPRESS
     RepaymentParam:
       required: true
       content:
@@ -4747,39 +5872,42 @@ components:
       description: |
         Base SKU-level detail under `extendInfo.mainOrderExtendInfos[].skuInfos[]`.
 
-        Each item requires `amount`; `quantity`, `skuName`, `categoryId`, `categoryCodes`, and `categoryOneName` are optional.
+        Each item requires `amount`; `quantity`, `skuName`, `categoryId`, `categoryCodes`, and `categoryOneName` are optional
+        unless a scenario schema requires them.
         GRAB_MART `/payment-plan`, `/auth`, and `/capture` use `MartPlanSkuInfo` / `MartAuthCaptureSkuInfo`, and GRAB_FOOD `/auth`
         and `/capture` use `FoodAuthSkuInfo` — all of which require `skuId`. GRAB_FOOD `/payment-plan` uses `FoodPlanSkuInfo`
-        (all optional). Not used for TRANSPORT or any `/payment-precheck` call.
+        (all optional). DIGITAL_GOODS uses `DigitalGoodsSkuInfo` on `/payment-plan` and `DigitalGoodsAuthCaptureSkuInfo` on
+        `/auth`, `/capture`, and `/reAuth`; DINE_OUT uses `DineOutSkuInfo` and `DineOutAuthCaptureSkuInfo` the same way.
+        Not used for TRANSPORT, EXPRESS, or any `/payment-precheck` call.
       properties:
         skuId:
           type: string
-          description: Product SKU identifier. Required for GRAB_MART (`/payment-plan`, `/auth`, `/capture`) and GRAB_FOOD (`/auth`, `/capture`); optional for GRAB_FOOD `/payment-plan`.
+          description: Product SKU identifier. Required for GRAB_MART (`/payment-plan`, `/auth`, `/capture`), GRAB_FOOD (`/auth`, `/capture`), DIGITAL_GOODS, and DINE_OUT; optional for GRAB_FOOD `/payment-plan`.
           maxLength: 128
         skuName:
           type: string
-          description: Optional human-readable SKU name.
+          description: Human-readable SKU name. Required for DIGITAL_GOODS and DINE_OUT; optional otherwise.
           maxLength: 128
         categoryId:
           type: string
-          description: Optional product category identifier.
+          description: Product category identifier. Required for DINE_OUT; optional otherwise.
           maxLength: 128
         categoryOneName:
           type: string
-          description: Optional primary category label at SKU level.
+          description: Primary category label at SKU level. Required for DIGITAL_GOODS; optional otherwise.
           maxLength: 128
         categoryCodes:
           type: array
-          description: 'Optional category codes for this SKU (example: `FOOD`, `GROCERY`, `BEVERAGE`).'
+          description: 'Category codes for this SKU (example: `FOOD`, `GROCERY`, `BEVERAGE`). Required for DINE_OUT; optional otherwise.'
           items:
             type: string
         quantity:
           type: integer
           minimum: 1
-          description: Number of units for this SKU. Optional in all scenarios.
+          description: Number of units for this SKU. Required for DIGITAL_GOODS and DINE_OUT on `/auth`, `/capture`, and `/reAuth`; optional otherwise.
         amount:
           type: integer
-          description: SKU total amount in IDR (Rupiah). Required for GRAB_FOOD and GRAB_MART.
+          description: SKU total amount in IDR (Rupiah). Required for GRAB_FOOD, GRAB_MART, DIGITAL_GOODS, and DINE_OUT.
       required:
         - amount
     MartAuthCaptureSkuInfo:
@@ -4804,6 +5932,8 @@ components:
       allOf:
         - $ref: '#/components/schemas/MainOrderExtendInfo'
         - type: object
+          required:
+            - merchantId
           properties:
             skuInfos:
               type: array
@@ -4853,6 +5983,39 @@ components:
         amount:
           type: integer
           description: Optional SKU total amount in IDR (Rupiah).
+    DigitalGoodsSkuInfo:
+      allOf:
+        - $ref: '#/components/schemas/SkuInfo'
+        - type: object
+          required:
+            - skuId
+            - skuName
+            - categoryOneName
+      description: DIGITAL_GOODS `/payment-plan` SKU detail. Requires `skuId`, `skuName`, `categoryOneName`, and `amount`; `quantity` is optional.
+    DigitalGoodsAuthCaptureSkuInfo:
+      allOf:
+        - $ref: '#/components/schemas/DigitalGoodsSkuInfo'
+        - type: object
+          required:
+            - quantity
+      description: DIGITAL_GOODS `/auth`, `/capture`, and `/reAuth` SKU detail. Requires `skuId`, `skuName`, `categoryOneName`, `quantity`, and `amount`.
+    DineOutSkuInfo:
+      allOf:
+        - $ref: '#/components/schemas/SkuInfo'
+        - type: object
+          required:
+            - skuId
+            - skuName
+            - categoryId
+            - categoryCodes
+      description: DINE_OUT `/payment-plan` SKU detail. Requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, and `amount`; `quantity` is optional.
+    DineOutAuthCaptureSkuInfo:
+      allOf:
+        - $ref: '#/components/schemas/DineOutSkuInfo'
+        - type: object
+          required:
+            - quantity
+      description: DINE_OUT `/auth`, `/capture`, and `/reAuth` SKU detail. Requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, `quantity`, and `amount`.
     MainOrderExtendInfo:
       type: object
       description: |
@@ -4864,19 +6027,24 @@ components:
         | GRAB_MART auth / capture | Required — see `MartAuthCaptureMainOrderExtendInfo` | `merchantId`, `skuInfos`; each SKU requires `skuId` |
         | GRAB_FOOD auth / capture | Required — see `FoodAuthCaptureMainOrderExtendInfo` | `merchantId`, `skuInfos`; each SKU requires `skuId` |
         | GRAB_FOOD plan | Optional — see `FoodPlanMainOrderExtendInfo` | All fields optional, including `skuInfos` |
-        | TRANSPORT plan / auth / capture | **Omit** entirely | — |
+        | DIGITAL_GOODS plan | Required — see `DigitalGoodsPlanMainOrderExtendInfo` | `skuInfos`; each SKU requires `skuId`, `skuName`, `categoryOneName`, `amount` |
+        | DIGITAL_GOODS auth / capture | Required — see `DigitalGoodsAuthCaptureMainOrderExtendInfo` | `merchantName`, `skuInfos`; each SKU requires `skuId`, `skuName`, `categoryOneName`, `quantity`, `amount` |
+        | DINE_OUT plan | Required — see `DineOutMainOrderExtendInfo` | `merchantId`, `skuInfos`; each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, `amount` |
+        | DINE_OUT auth / capture | Required — see `DineOutAuthCaptureMainOrderExtendInfo` | `merchantId`, `skuInfos`; each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, `quantity`, `amount` |
+        | TRANSPORT / EXPRESS plan / auth / capture | **Omit** entirely | — |
         | All `/payment-precheck` scenarios | Not supported — `extendInfo.orderType` is optional; no SKU | — |
 
-        When provided, `merchantId` must match `subOrders[].merchantId`.
+        When provided, `merchantId` must match `subOrders[].merchantId`. This base requires `skuInfos` only; scenario
+        schemas add the `merchantId` / `merchantName` requirements listed above.
       properties:
         merchantId:
           type: string
-          description: Merchant identifier; links to `subOrders[].merchantId`.
+          description: Merchant identifier; links to `subOrders[].merchantId`. Required for GRAB_MART, GRAB_FOOD auth / capture, and DINE_OUT; optional for DIGITAL_GOODS.
         merchantName:
           type: string
           description: |
-            Optional merchant display name, same dimension as `merchantId`.
-            Send when available; Atome stores it for later display. Omit when unknown.
+            Merchant display name, same dimension as `merchantId`. Required for DIGITAL_GOODS `/auth`, `/capture`, and `/reAuth`;
+            otherwise optional — send when available; Atome stores it for later display. Omit when unknown.
         skuInfos:
           type: array
           description: SKU line items for this merchant. Required when `mainOrderExtendInfos` is sent (see scenario table above).
@@ -4884,12 +6052,13 @@ components:
           items:
             $ref: '#/components/schemas/SkuInfo'
       required:
-        - merchantId
         - skuInfos
     MartAuthCaptureMainOrderExtendInfo:
       allOf:
         - $ref: '#/components/schemas/MainOrderExtendInfo'
         - type: object
+          required:
+            - merchantId
           properties:
             skuInfos:
               type: array
@@ -4902,6 +6071,8 @@ components:
       allOf:
         - $ref: '#/components/schemas/MainOrderExtendInfo'
         - type: object
+          required:
+            - merchantId
           properties:
             skuInfos:
               type: array
@@ -4937,6 +6108,51 @@ components:
           description: Optional SKU line items. When sent, each item may carry any subset of SKU fields.
           items:
             $ref: '#/components/schemas/FoodPlanSkuInfo'
+    DigitalGoodsPlanMainOrderExtendInfo:
+      allOf:
+        - $ref: '#/components/schemas/MainOrderExtendInfo'
+        - type: object
+          properties:
+            skuInfos:
+              type: array
+              description: SKU line items for DIGITAL_GOODS. Each item requires `skuId`, `skuName`, `categoryOneName`, and `amount`; see `DigitalGoodsSkuInfo`.
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/DigitalGoodsSkuInfo'
+      description: Per-merchant extend info for DIGITAL_GOODS `/payment-plan`. Requires `skuInfos`; `merchantId` and `merchantName` are optional.
+    DigitalGoodsAuthCaptureMainOrderExtendInfo:
+      allOf:
+        - $ref: '#/components/schemas/DigitalGoodsPlanMainOrderExtendInfo'
+        - type: object
+          required:
+            - merchantName
+      description: Per-merchant extend info for DIGITAL_GOODS `/auth`, `/capture`, and `/reAuth`. Requires `merchantName` and `skuInfos`; `merchantId` is optional.
+    DineOutMainOrderExtendInfo:
+      allOf:
+        - $ref: '#/components/schemas/MainOrderExtendInfo'
+        - type: object
+          required:
+            - merchantId
+          properties:
+            skuInfos:
+              type: array
+              description: SKU line items for DINE_OUT. Each item requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, and `amount`; see `DineOutSkuInfo`.
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/DineOutSkuInfo'
+      description: Per-merchant extend info for DINE_OUT `/payment-plan`. Requires `merchantId` and `skuInfos`.
+    DineOutAuthCaptureMainOrderExtendInfo:
+      allOf:
+        - $ref: '#/components/schemas/DineOutMainOrderExtendInfo'
+        - type: object
+          properties:
+            skuInfos:
+              type: array
+              description: SKU line items for DINE_OUT `/auth`, `/capture`, and `/reAuth`. Each item requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, `quantity`, and `amount`; see `DineOutAuthCaptureSkuInfo`.
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/DineOutAuthCaptureSkuInfo'
+      description: Per-merchant extend info for DINE_OUT `/auth`, `/capture`, and `/reAuth`. Requires `merchantId` and `skuInfos` (each SKU requires `quantity`).
     MerchantSubOrder:
       type: object
       description: |
@@ -4953,11 +6169,17 @@ components:
         | GRAB_FOOD plan | `amount` ( **exactly one** entry ) | `subOrderId`, `merchantId`, `merchantName`, `merchantCategory`, `merchantJoinedDate`, `periodType` |
         | GRAB_FOOD auth | `subOrderId`, `merchantId`, `amount` ( **exactly one** entry ) | `merchantName`, `merchantCategory`, `merchantJoinedDate`, `periodType` |
         | GRAB_FOOD capture | `subOrderId`, `merchantId`, `merchantName`, `amount` ( **exactly one** entry ) | `merchantCategory`, `merchantJoinedDate`, `periodType` |
-        | TRANSPORT plan / auth / capture | `amount` ( **exactly one** entry ) | `periodType` |
+        | DIGITAL_GOODS plan | `amount` ( **exactly one** entry ) | `subOrderId`, `merchantId`, `merchantName`, `merchantCategory`, `merchantJoinedDate`, `periodType` |
+        | DIGITAL_GOODS auth / capture | `subOrderId`, `merchantName`, `amount` ( **exactly one** entry ) | `merchantId`, `merchantCategory`, `merchantJoinedDate`, `periodType` |
+        | DINE_OUT plan | `merchantId`, `amount` ( **exactly one** entry ) | `subOrderId`, `merchantName`, `merchantCategory`, `merchantJoinedDate`, `periodType` |
+        | DINE_OUT auth / capture | `subOrderId`, `merchantId`, `merchantName`, `merchantCategory`, `amount` ( **exactly one** entry ) | `merchantJoinedDate`, `periodType` |
+        | TRANSPORT / EXPRESS plan / auth / capture | `amount` ( **exactly one** entry ) | `periodType` |
 
         **GRAB_FOOD:** `subOrders[]` length **must be 1** on `/payment-plan`, `/auth`, and `/capture`. On `/payment-precheck`, `subOrders` is optional; when sent with `orderType` = `GRAB_FOOD`, at most one entry.
 
         **TRANSPORT:** `subOrders[]` length **must be 1** on `/payment-plan`, `/auth`, and `/capture`; **`totalAmount` must equal `subOrders[0].amount`**. On `/payment-precheck`, `subOrders` is optional. Merchant fields are not used.
+
+        **DIGITAL_GOODS, DINE_OUT, and EXPRESS:** `subOrders[]` length **must be 1** on `/payment-plan`, `/auth`, `/capture`, and `/reAuth`; **`totalAmount` must equal `subOrders[0].amount`**. On `/payment-precheck`, `subOrders` is optional; when sent, at most one entry. EXPRESS follows TRANSPORT and does not use merchant fields.
 
         `merchantJoinedDate` is **optional in all scenarios**.
       properties:
@@ -4965,25 +6187,25 @@ components:
           type: string
           description: |
             Stable sub-order identifier. Use the same value across `/auth`, `/capture`, callbacks, and reconciliation.
-            Required for GRAB_MART and GRAB_FOOD on `/auth` and `/capture`. Optional on `/payment-precheck` and `/payment-plan`.
+            Required for GRAB_MART, GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT on `/auth` and `/capture`. Optional on `/payment-precheck` and `/payment-plan`.
           maxLength: 64
         merchantId:
           type: string
           description: |
             Merchant ID. Optional on `/payment-precheck` (all scenarios).
-            Required for `GRAB_MART` on `/payment-plan`, `/auth`, and `/capture`, and for `GRAB_FOOD` on `/auth` and `/capture`.
-            Optional on `GRAB_FOOD` `/payment-plan`. Omit for `TRANSPORT`.
+            Required for `GRAB_MART` and `DINE_OUT` on `/payment-plan`, `/auth`, and `/capture`, and for `GRAB_FOOD` on `/auth` and `/capture`.
+            Optional on `GRAB_FOOD` `/payment-plan` and on every `DIGITAL_GOODS` stage. Omit for `TRANSPORT` and `EXPRESS`.
         merchantName:
           type: string
           description: |
             Merchant display name, same dimension as `merchantId`. Used for later display.
-            **Required** on `/capture` for `GRAB_MART` and `GRAB_FOOD`.
-            Optional on `/payment-precheck`, `/payment-plan`, `/auth`, and `/reAuth`. Omit for `TRANSPORT`.
+            **Required** on `/capture` for `GRAB_MART` and `GRAB_FOOD`, and on `/auth`, `/capture`, and `/reAuth` for `DIGITAL_GOODS` and `DINE_OUT`.
+            Otherwise optional on `/payment-precheck`, `/payment-plan`, `/auth`, and `/reAuth`. Omit for `TRANSPORT` and `EXPRESS`.
         merchantCategory:
           type: string
           description: |
-            Merchant category. Required for `GRAB_MART` and `GRAB_FOOD` on `/auth` and `/capture`.
-            Optional on `/payment-precheck` (all scenarios) and `/payment-plan`. Omit for `TRANSPORT`.
+            Merchant category. Required for `GRAB_MART` and `GRAB_FOOD` on `/auth` and `/capture`, and for `DINE_OUT` on `/auth`, `/capture`, and `/reAuth`.
+            Optional for `DIGITAL_GOODS`, on `/payment-precheck` (all scenarios), and on `/payment-plan`. Omit for `TRANSPORT` and `EXPRESS`.
         merchantJoinedDate:
           type: string
           description: 'Optional in all scenarios. Grab currently does not provide merchant onboarding date.'
@@ -4992,14 +6214,17 @@ components:
           description: Sub-order (merchant) total amount in IDR (Rupiah). Minimum depends on `periodType` (1-month >= 1; 3-month >= 3).
         periodType:
           type: integer
-          description: Installment tenor for this sub-order when applicable in auth/capture (e.g. 1, 3, 6, 9, 12).
+          description: |
+            Optional. The tenor is taken from the order-level `periodType`; this field does not override it.
+            On `/auth`, `/capture`, and `/reAuth`, when sent it must equal the order-level `periodType`;
+            otherwise the request is rejected with `PARAMS_WRONG` (`The periodType of the suborder cannot be different!`).
     MinimalMerchantSubOrder:
       allOf:
         - $ref: '#/components/schemas/MerchantSubOrder'
         - type: object
           required:
             - amount
-      description: Minimal sub-order used by GRAB_FOOD `/payment-plan`, and by TRANSPORT `/payment-plan`, `/auth`, and `/capture`. Only `amount` is required.
+      description: Minimal sub-order used by GRAB_FOOD and DIGITAL_GOODS `/payment-plan`, and by TRANSPORT and EXPRESS `/payment-plan`, `/auth`, `/capture`, and `/reAuth`. Only `amount` is required.
     PrecheckMerchantSubOrder:
       allOf:
         - $ref: '#/components/schemas/MerchantSubOrder'
@@ -5020,7 +6245,7 @@ components:
           required:
             - merchantId
             - amount
-      description: GRAB_MART sub-order for `/payment-precheck` and `/payment-plan`. Only `merchantId` and `amount` are required; `subOrderId`, `merchantName`, and `merchantCategory` are optional.
+      description: GRAB_MART and DINE_OUT sub-order for `/payment-plan`. Only `merchantId` and `amount` are required; `subOrderId`, `merchantName`, and `merchantCategory` are optional.
     FullMerchantSubOrder:
       allOf:
         - $ref: '#/components/schemas/MerchantSubOrder'
@@ -5050,6 +6275,26 @@ components:
             - merchantName
             - amount
       description: GRAB_FOOD `/capture` sub-order. Requires `subOrderId`, `merchantId`, `merchantName`, and `amount`. Exactly one entry.
+    DigitalGoodsAuthCaptureMerchantSubOrder:
+      allOf:
+        - $ref: '#/components/schemas/MerchantSubOrder'
+        - type: object
+          required:
+            - subOrderId
+            - merchantName
+            - amount
+      description: DIGITAL_GOODS `/auth`, `/capture`, and `/reAuth` sub-order. Requires `subOrderId`, `merchantName`, and `amount`; `merchantId` and `merchantCategory` are optional. Exactly one entry.
+    DineOutAuthCaptureMerchantSubOrder:
+      allOf:
+        - $ref: '#/components/schemas/MerchantSubOrder'
+        - type: object
+          required:
+            - subOrderId
+            - merchantId
+            - merchantName
+            - merchantCategory
+            - amount
+      description: DINE_OUT `/auth`, `/capture`, and `/reAuth` sub-order. Requires `subOrderId`, `merchantId`, `merchantName`, `merchantCategory`, and `amount`. Exactly one entry.
     PaymentPlanExtendInfoBase:
       type: object
       description: |
@@ -5064,9 +6309,10 @@ components:
     AuthCaptureExtendInfoBase:
       type: object
       description: |
-        Common `/auth` and `/capture` `extendInfo` fields shared by all scenarios. Does **not** include
-        `mainOrderExtendInfos` — GRAB_MART and GRAB_FOOD add that via `AuthCaptureExtendInfo`; TRANSPORT omits it entirely.
-        `deviceInfo` and `address` are required objects; their nested required fields apply when the request is validated.
+        Common `/auth`, `/capture`, and `/reAuth` `extendInfo` fields shared by all scenarios. Does **not** include
+        `mainOrderExtendInfos` — GRAB_MART, GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT add it in their scenario schemas;
+        TRANSPORT and EXPRESS omit it entirely. `deviceInfo` and `address` are required objects. Required fields inside
+        `address` depend on `orderType` — see `PaymentAddress`.
       properties:
         orderType:
           $ref: '#/components/schemas/PaymentOrderType'
@@ -5075,34 +6321,7 @@ components:
         deviceInfo:
           $ref: '#/components/schemas/PlatformDeviceInfo'
         address:
-          type: object
-          properties:
-            shippingAddress:
-              type: object
-              properties:
-                state:
-                  type: string
-                city:
-                  type: string
-                district:
-                  type: string
-                address1:
-                  type: string
-                address2:
-                  type: string
-              required:
-                - city
-                - address1
-            shippingName:
-              type: string
-              description: Consignee name. For **Transport** orders (`orderType` = `TRANSPORT`), pass the trip destination address label.
-            shippingPhoneNo:
-              type: string
-              description: Consignee mobile number. For **Transport** orders (`orderType` = `TRANSPORT`), pass the passenger mobile number for the trip.
-          required:
-            - shippingAddress
-            - shippingName
-            - shippingPhoneNo
+          $ref: '#/components/schemas/PaymentAddress'
         riskInfo:
           $ref: '#/components/schemas/PaymentRiskInfo'
       required:
@@ -5110,17 +6329,68 @@ components:
         - creditProfile
         - deviceInfo
         - address
+    PaymentAddress:
+      type: object
+      description: |
+        `extendInfo.address` on `/auth`, `/capture`, and `/reAuth`. Required fields depend on `orderType`:
+
+        | `orderType` | Schema | Required |
+        | --- | --- | --- |
+        | GRAB_MART, GRAB_FOOD, DINE_OUT, TRANSPORT, EXPRESS | `StandardPaymentAddress` | `shippingAddress`, `shippingName`, `shippingPhoneNo` |
+        | DIGITAL_GOODS | `DigitalGoodsPaymentAddress` | `shippingPhoneNo` (`shippingName` and `shippingAddress` are optional) |
+
+        When `shippingAddress` is sent, `city` and `address1` are required.
+      properties:
+        shippingAddress:
+          type: object
+          properties:
+            state:
+              type: string
+            city:
+              type: string
+            district:
+              type: string
+            address1:
+              type: string
+            address2:
+              type: string
+          required:
+            - city
+            - address1
+        shippingName:
+          type: string
+          description: Consignee name. For **Transport** and **Express** orders (`orderType` = `TRANSPORT` / `EXPRESS`), pass the trip destination address label.
+        shippingPhoneNo:
+          type: string
+          description: Consignee mobile number. For **Transport** and **Express** orders (`orderType` = `TRANSPORT` / `EXPRESS`), pass the passenger mobile number for the trip.
+    StandardPaymentAddress:
+      allOf:
+        - $ref: '#/components/schemas/PaymentAddress'
+        - type: object
+          required:
+            - shippingAddress
+            - shippingName
+            - shippingPhoneNo
+      description: '`extendInfo.address` for GRAB_MART, GRAB_FOOD, DINE_OUT, TRANSPORT, and EXPRESS. Requires `shippingAddress`, `shippingName`, and `shippingPhoneNo`.'
+    DigitalGoodsPaymentAddress:
+      allOf:
+        - $ref: '#/components/schemas/PaymentAddress'
+        - type: object
+          required:
+            - shippingPhoneNo
+      description: '`extendInfo.address` for DIGITAL_GOODS. Requires `shippingPhoneNo`; `shippingName` and `shippingAddress` are optional.'
     AuthCaptureExtendInfo:
       allOf:
         - $ref: '#/components/schemas/AuthCaptureExtendInfoBase'
         - type: object
           description: |
-            Generic `/auth` and `/capture` `extendInfo` with SKU detail. Prefer `MartAuthCaptureExtendInfo` or
-            `FoodAuthCaptureExtendInfo` for scenario-specific rules. TRANSPORT uses `TransportAuthCaptureExtendInfo`.
+            Generic `/auth` and `/capture` `extendInfo` with SKU detail. Prefer the scenario-specific schemas for rules:
+            `MartAuthCaptureExtendInfo`, `FoodAuthCaptureExtendInfo`, `DigitalGoodsAuthCaptureExtendInfo`,
+            `DineOutAuthCaptureExtendInfo`, `TransportAuthCaptureExtendInfo`, and `ExpressAuthCaptureExtendInfo`.
           properties:
             mainOrderExtendInfos:
               type: array
-              description: Per-merchant SKU detail. Required for GRAB_MART and GRAB_FOOD; omit for TRANSPORT.
+              description: Per-merchant SKU detail. Required for GRAB_MART, GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT; omit for TRANSPORT and EXPRESS.
               minItems: 1
               items:
                 $ref: '#/components/schemas/MainOrderExtendInfo'
@@ -5172,6 +6442,55 @@ components:
               type: string
               enum:
                 - TRANSPORT
+    DigitalGoodsPaymentPlanExtendInfo:
+      type: object
+      description: |
+        DIGITAL_GOODS `/payment-plan` `extendInfo`. Declared standalone so `merchantId` stays optional on
+        `mainOrderExtendInfos[]`. `mainOrderExtendInfos` is required; each SKU requires `skuId`, `skuName`,
+        `categoryOneName`, and `amount`.
+      properties:
+        orderType:
+          type: string
+          enum:
+            - DIGITAL_GOODS
+        mainOrderExtendInfos:
+          type: array
+          description: SKU detail for DIGITAL_GOODS `/payment-plan`. See `DigitalGoodsPlanMainOrderExtendInfo`.
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/DigitalGoodsPlanMainOrderExtendInfo'
+      required:
+        - orderType
+        - mainOrderExtendInfos
+    DineOutPaymentPlanExtendInfo:
+      type: object
+      description: |
+        DINE_OUT `/payment-plan` `extendInfo`. `mainOrderExtendInfos` is required; each entry requires `merchantId` and
+        `skuInfos`, and each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, and `amount`.
+      properties:
+        orderType:
+          type: string
+          enum:
+            - DINE_OUT
+        mainOrderExtendInfos:
+          type: array
+          description: Per-merchant SKU detail for DINE_OUT `/payment-plan`. See `DineOutMainOrderExtendInfo`.
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/DineOutMainOrderExtendInfo'
+      required:
+        - orderType
+        - mainOrderExtendInfos
+    ExpressPaymentPlanExtendInfo:
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanExtendInfoBase'
+        - type: object
+          description: EXPRESS `/payment-plan` `extendInfo`. Same rules as TRANSPORT — do not send `mainOrderExtendInfos`.
+          properties:
+            orderType:
+              type: string
+              enum:
+                - EXPRESS
     MartAuthCaptureExtendInfo:
       allOf:
         - $ref: '#/components/schemas/AuthCaptureExtendInfoBase'
@@ -5181,6 +6500,8 @@ components:
               type: string
               enum:
                 - GRAB_MART
+            address:
+              $ref: '#/components/schemas/StandardPaymentAddress'
             mainOrderExtendInfos:
               type: array
               description: Per-merchant SKU detail for GRAB_MART. Each SKU requires `skuId`.
@@ -5198,6 +6519,8 @@ components:
               type: string
               enum:
                 - GRAB_FOOD
+            address:
+              $ref: '#/components/schemas/StandardPaymentAddress'
             mainOrderExtendInfos:
               type: array
               description: Per-merchant SKU detail for GRAB_FOOD. Each SKU requires `skuId`.
@@ -5215,6 +6538,8 @@ components:
               type: string
               enum:
                 - GRAB_FOOD
+            address:
+              $ref: '#/components/schemas/StandardPaymentAddress'
             mainOrderExtendInfos:
               type: array
               description: Per-merchant SKU detail for GRAB_FOOD. Each SKU requires `skuId`.
@@ -5227,12 +6552,77 @@ components:
       allOf:
         - $ref: '#/components/schemas/AuthCaptureExtendInfoBase'
         - type: object
-          description: TRANSPORT `/auth` and `/capture` `extendInfo`. Do not send `mainOrderExtendInfos` or any SKU detail.
+          description: TRANSPORT `/auth` and `/capture` `extendInfo`. Do not send `mainOrderExtendInfos` or any SKU detail. `riskInfo.tripMetadata.estimatedDistance` and `pickupLocation` are required.
           properties:
             orderType:
               type: string
               enum:
                 - TRANSPORT
+            address:
+              $ref: '#/components/schemas/StandardPaymentAddress'
+            riskInfo:
+              $ref: '#/components/schemas/TripRiskInfo'
+          required:
+            - riskInfo
+    DigitalGoodsAuthCaptureExtendInfo:
+      allOf:
+        - $ref: '#/components/schemas/AuthCaptureExtendInfoBase'
+        - type: object
+          properties:
+            orderType:
+              type: string
+              enum:
+                - DIGITAL_GOODS
+            address:
+              $ref: '#/components/schemas/DigitalGoodsPaymentAddress'
+            mainOrderExtendInfos:
+              type: array
+              description: SKU detail for DIGITAL_GOODS. Each entry requires `merchantName`; each SKU requires `skuId`, `skuName`, `categoryOneName`, `quantity`, and `amount`.
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/DigitalGoodsAuthCaptureMainOrderExtendInfo'
+          required:
+            - mainOrderExtendInfos
+      description: DIGITAL_GOODS `/auth`, `/capture`, and `/reAuth` `extendInfo`. `address.shippingName` and `address.shippingAddress` are optional; `address.shippingPhoneNo` is required.
+    DineOutAuthCaptureExtendInfo:
+      allOf:
+        - $ref: '#/components/schemas/AuthCaptureExtendInfoBase'
+        - type: object
+          properties:
+            orderType:
+              type: string
+              enum:
+                - DINE_OUT
+            address:
+              $ref: '#/components/schemas/StandardPaymentAddress'
+            mainOrderExtendInfos:
+              type: array
+              description: Per-merchant SKU detail for DINE_OUT. Each entry requires `merchantId`; each SKU requires `skuId`, `skuName`, `categoryId`, `categoryCodes`, `quantity`, and `amount`.
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/DineOutAuthCaptureMainOrderExtendInfo'
+            riskInfo:
+              $ref: '#/components/schemas/DineOutRiskInfo'
+          required:
+            - mainOrderExtendInfos
+            - riskInfo
+      description: DINE_OUT `/auth`, `/capture`, and `/reAuth` `extendInfo`. Requires `mainOrderExtendInfos` and `riskInfo.tripMetadata.pickupLocation`.
+    ExpressAuthCaptureExtendInfo:
+      allOf:
+        - $ref: '#/components/schemas/AuthCaptureExtendInfoBase'
+        - type: object
+          description: EXPRESS `/auth` and `/capture` `extendInfo`. Same rules as TRANSPORT — do not send `mainOrderExtendInfos` or any SKU detail. `riskInfo.tripMetadata.estimatedDistance` and `pickupLocation` are required.
+          properties:
+            orderType:
+              type: string
+              enum:
+                - EXPRESS
+            address:
+              $ref: '#/components/schemas/StandardPaymentAddress'
+            riskInfo:
+              $ref: '#/components/schemas/TripRiskInfo'
+          required:
+            - riskInfo
     PaymentPrecheckExtendInfo:
       type: object
       description: Optional scenario information for payment pre-check. `orderType` is optional.
@@ -5277,14 +6667,14 @@ components:
           type: integer
           description: |
             Total order amount in IDR (Rupiah).
-            **TRANSPORT (`extendInfo.orderType`): must equal `subOrders[0].amount`.**
+            **TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS (`extendInfo.orderType`): must equal `subOrders[0].amount` when `subOrders` is sent.**
         subOrders:
           type: array
           description: |
             Optional for `/payment-precheck`. Same merchant-dimension structure as `/payment-plan` when provided.
             **GRAB_MART:** one entry per merchant; multiple entries are allowed.
             **GRAB_FOOD:** at most one entry.
-            **TRANSPORT:** at most one entry; when sent, `totalAmount` must equal `subOrders[0].amount`.
+            **TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS:** at most one entry; when sent, `totalAmount` must equal `subOrders[0].amount`.
             All sub-order fields are optional for `/payment-precheck`.
           items:
             $ref: '#/components/schemas/PrecheckMerchantSubOrder'
@@ -5360,13 +6750,13 @@ components:
           type: integer
           description: |
             Total order amount in IDR (Rupiah).
-            **TRANSPORT (`extendInfo.orderType`): must equal `subOrders[0].amount`.**
+            **TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS (`extendInfo.orderType`): must equal `subOrders[0].amount`.**
         subOrders:
           type: array
           description: |
             One entry per merchant (GRAB_MART may have multiple).
             **GRAB_FOOD: exactly one entry.**
-            **TRANSPORT: exactly one entry; `totalAmount` must equal `subOrders[0].amount`.**
+            **TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS: exactly one entry; `totalAmount` must equal `subOrders[0].amount`.**
             For minimal scenarios, a single entry with `amount` only is sufficient.
           items:
             $ref: '#/components/schemas/MerchantSubOrder'
@@ -5393,16 +6783,18 @@ components:
           type: integer
           description: |
             Total order amount in IDR (Rupiah).
-            **TRANSPORT (`extendInfo.orderType`): must equal `subOrders[0].amount`.**
+            **TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS (`extendInfo.orderType`): must equal `subOrders[0].amount`.**
         periodType:
           type: integer
-          description: Installment tenor for the order (e.g. 1, 3, 6, 9, 12).
+          description: |
+            Installment tenor for the order (e.g. 1, 3, 6, 9, 12). This is the only source of the tenor;
+            `subOrders[].periodType` is optional and, when sent, must equal this value.
         subOrders:
           type: array
           description: |
             One entry per merchant (GRAB_MART may have multiple).
             **GRAB_FOOD: exactly one entry.**
-            **TRANSPORT: exactly one entry; `totalAmount` must equal `subOrders[0].amount`.**
+            **TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS: exactly one entry; `totalAmount` must equal `subOrders[0].amount`.**
             See `MerchantSubOrder` for scenario-specific required fields.
           items:
             $ref: '#/components/schemas/MerchantSubOrder'
@@ -5433,6 +6825,9 @@ components:
         - $ref: '#/components/schemas/MartPaymentPlanRequest'
         - $ref: '#/components/schemas/FoodPaymentPlanRequest'
         - $ref: '#/components/schemas/TransportPaymentPlanRequest'
+        - $ref: '#/components/schemas/DigitalGoodsPaymentPlanRequest'
+        - $ref: '#/components/schemas/DineOutPaymentPlanRequest'
+        - $ref: '#/components/schemas/ExpressPaymentPlanRequest'
     MartPaymentPlanRequest:
       title: GRAB_MART payment-plan
       description: Multiple merchant sub-orders and required `extendInfo.mainOrderExtendInfos`.
@@ -5478,11 +6873,59 @@ components:
                 $ref: '#/components/schemas/MinimalMerchantSubOrder'
             extendInfo:
               $ref: '#/components/schemas/TransportPaymentPlanExtendInfo'
+    DigitalGoodsPaymentPlanRequest:
+      title: DIGITAL_GOODS payment-plan
+      description: Exactly one minimal sub-order (`amount` only). `totalAmount` must equal `subOrders[0].amount`. Requires `extendInfo.mainOrderExtendInfos`.
+      allOf:
+        - $ref: '#/components/schemas/BasePaymentPlanRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/MinimalMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/DigitalGoodsPaymentPlanExtendInfo'
+    DineOutPaymentPlanRequest:
+      title: DINE_OUT payment-plan
+      description: Exactly one sub-order with required `merchantId` and `amount`. `totalAmount` must equal `subOrders[0].amount`. Requires `extendInfo.mainOrderExtendInfos`.
+      allOf:
+        - $ref: '#/components/schemas/BasePaymentPlanRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/PlanMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/DineOutPaymentPlanExtendInfo'
+    ExpressPaymentPlanRequest:
+      title: EXPRESS payment-plan
+      description: Same rules as TRANSPORT. Exactly one minimal sub-order (`amount` only). `totalAmount` must equal `subOrders[0].amount`.
+      allOf:
+        - $ref: '#/components/schemas/BasePaymentPlanRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/MinimalMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/ExpressPaymentPlanExtendInfo'
     AuthRequestBody:
       oneOf:
         - $ref: '#/components/schemas/MartAuthRequest'
         - $ref: '#/components/schemas/FoodAuthRequest'
         - $ref: '#/components/schemas/TransportAuthRequest'
+        - $ref: '#/components/schemas/DigitalGoodsAuthRequest'
+        - $ref: '#/components/schemas/DineOutAuthRequest'
+        - $ref: '#/components/schemas/ExpressAuthRequest'
     MartAuthRequest:
       title: GRAB_MART auth
       description: Multiple merchant sub-orders with full merchant fields and required `extendInfo.mainOrderExtendInfos`.
@@ -5527,11 +6970,59 @@ components:
                 $ref: '#/components/schemas/MinimalMerchantSubOrder'
             extendInfo:
               $ref: '#/components/schemas/TransportAuthCaptureExtendInfo'
+    DigitalGoodsAuthRequest:
+      title: DIGITAL_GOODS auth
+      description: Exactly one sub-order with required `subOrderId` and `merchantName`. `totalAmount` must equal `subOrders[0].amount`. Requires `extendInfo.mainOrderExtendInfos`.
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthCaptureRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/DigitalGoodsAuthCaptureMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/DigitalGoodsAuthCaptureExtendInfo'
+    DineOutAuthRequest:
+      title: DINE_OUT auth
+      description: Exactly one sub-order with required `subOrderId`, `merchantId`, `merchantName`, and `merchantCategory`. `totalAmount` must equal `subOrders[0].amount`. Requires `extendInfo.mainOrderExtendInfos` and `extendInfo.riskInfo.tripMetadata.pickupLocation`.
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthCaptureRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/DineOutAuthCaptureMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/DineOutAuthCaptureExtendInfo'
+    ExpressAuthRequest:
+      title: EXPRESS auth
+      description: Same rules as TRANSPORT. Exactly one minimal sub-order (`amount` only). `totalAmount` must equal `subOrders[0].amount`. No `mainOrderExtendInfos`.
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthCaptureRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/MinimalMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/ExpressAuthCaptureExtendInfo'
     CaptureRequestBody:
       oneOf:
         - $ref: '#/components/schemas/MartCaptureRequest'
         - $ref: '#/components/schemas/FoodCaptureRequest'
         - $ref: '#/components/schemas/TransportCaptureRequest'
+        - $ref: '#/components/schemas/DigitalGoodsCaptureRequest'
+        - $ref: '#/components/schemas/DineOutCaptureRequest'
+        - $ref: '#/components/schemas/ExpressCaptureRequest'
     MartCaptureRequest:
       title: GRAB_MART capture
       description: Multiple merchant sub-orders with required `merchantName` and `extendInfo.mainOrderExtendInfos`.
@@ -5576,6 +7067,51 @@ components:
                 $ref: '#/components/schemas/MinimalMerchantSubOrder'
             extendInfo:
               $ref: '#/components/schemas/TransportAuthCaptureExtendInfo'
+    DigitalGoodsCaptureRequest:
+      title: DIGITAL_GOODS capture
+      description: Same rules as DIGITAL_GOODS `/auth`. Exactly one sub-order with required `subOrderId` and `merchantName`. Requires `extendInfo.mainOrderExtendInfos`.
+      allOf:
+        - $ref: '#/components/schemas/BaseCaptureRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/DigitalGoodsAuthCaptureMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/DigitalGoodsAuthCaptureExtendInfo'
+    DineOutCaptureRequest:
+      title: DINE_OUT capture
+      description: Same rules as DINE_OUT `/auth`. Exactly one sub-order with required `subOrderId`, `merchantId`, `merchantName`, and `merchantCategory`. Requires `extendInfo.mainOrderExtendInfos` and `extendInfo.riskInfo.tripMetadata.pickupLocation`.
+      allOf:
+        - $ref: '#/components/schemas/BaseCaptureRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/DineOutAuthCaptureMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/DineOutAuthCaptureExtendInfo'
+    ExpressCaptureRequest:
+      title: EXPRESS capture
+      description: Same rules as TRANSPORT. Exactly one minimal sub-order (`amount` only). `totalAmount` must equal `subOrders[0].amount`. No `mainOrderExtendInfos`.
+      allOf:
+        - $ref: '#/components/schemas/BaseCaptureRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/MinimalMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/ExpressAuthCaptureExtendInfo'
     ReAuthRequestBody:
       description: |
         Same payload shape as `/capture`. `authOrderId` is the original authorization (OA1) after `/voidAuth`.
@@ -5585,6 +7121,9 @@ components:
         - $ref: '#/components/schemas/MartReAuthRequest'
         - $ref: '#/components/schemas/FoodReAuthRequest'
         - $ref: '#/components/schemas/TransportReAuthRequest'
+        - $ref: '#/components/schemas/DigitalGoodsReAuthRequest'
+        - $ref: '#/components/schemas/DineOutReAuthRequest'
+        - $ref: '#/components/schemas/ExpressReAuthRequest'
     MartReAuthRequest:
       title: GRAB_MART reAuth
       description: Same merchants as OA1. Multiple merchant sub-orders with required `extendInfo.mainOrderExtendInfos`.
@@ -5629,6 +7168,51 @@ components:
                 $ref: '#/components/schemas/MinimalMerchantSubOrder'
             extendInfo:
               $ref: '#/components/schemas/TransportAuthCaptureExtendInfo'
+    DigitalGoodsReAuthRequest:
+      title: DIGITAL_GOODS reAuth
+      description: Same rules as DIGITAL_GOODS `/auth`. Exactly one sub-order with required `subOrderId` and `merchantName`; when `merchantId` is sent it must match OA1.
+      allOf:
+        - $ref: '#/components/schemas/BaseCaptureRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/DigitalGoodsAuthCaptureMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/DigitalGoodsAuthCaptureExtendInfo'
+    DineOutReAuthRequest:
+      title: DINE_OUT reAuth
+      description: Same rules as DINE_OUT `/auth`. Same merchant as OA1. Exactly one sub-order with required `subOrderId`, `merchantId`, `merchantName`, and `merchantCategory`.
+      allOf:
+        - $ref: '#/components/schemas/BaseCaptureRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/DineOutAuthCaptureMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/DineOutAuthCaptureExtendInfo'
+    ExpressReAuthRequest:
+      title: EXPRESS reAuth
+      description: Same rules as TRANSPORT. Exactly one minimal sub-order (`amount` only). `totalAmount` must equal `subOrders[0].amount`. No `mainOrderExtendInfos`.
+      allOf:
+        - $ref: '#/components/schemas/BaseCaptureRequest'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                $ref: '#/components/schemas/MinimalMerchantSubOrder'
+            extendInfo:
+              $ref: '#/components/schemas/ExpressAuthCaptureExtendInfo'
     CurrencyCode:
       type: string
       description: Currency code per [ISO 4217](https://www.iso.org/iso-4217-currency-codes.html). Currently only `IDR` is
@@ -5697,11 +7281,15 @@ components:
             - $ref: '#/components/schemas/MartAuthAuthorizationData'
             - $ref: '#/components/schemas/FoodAuthAuthorizationData'
             - $ref: '#/components/schemas/TransportAuthAuthorizationData'
+            - $ref: '#/components/schemas/DigitalGoodsAuthAuthorizationData'
+            - $ref: '#/components/schemas/DineOutAuthAuthorizationData'
+            - $ref: '#/components/schemas/ExpressAuthAuthorizationData'
     AuthAuthorizationData:
       type: object
       description: Payload under `data` while authorization is processed or completed; additional optional fields may appear
         when processing finishes. `subOrderInstallmentPlans[]` echoes request `subOrderId` and `merchantId` per scenario — see
-        `MartAuthAuthorizationData`, `FoodAuthAuthorizationData`, and `TransportAuthAuthorizationData`.
+        `MartAuthAuthorizationData`, `FoodAuthAuthorizationData`, `TransportAuthAuthorizationData`,
+        `DigitalGoodsAuthAuthorizationData`, `DineOutAuthAuthorizationData`, and `ExpressAuthAuthorizationData`.
       required:
       - requestId
       - currency
@@ -5795,6 +7383,48 @@ components:
               items:
                 $ref: '#/components/schemas/TransportAuthCaptureSubOrderInstallmentPlans'
       description: TRANSPORT `/auth` result. Exactly one sub-order; `subOrderId` and `merchantId` are optional.
+    DigitalGoodsAuthAuthorizationData:
+      title: DIGITAL_GOODS auth
+      allOf:
+        - $ref: '#/components/schemas/AuthAuthorizationData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. Requires `subOrderId`, matching the request; `merchantId` is echoed when sent.
+              items:
+                $ref: '#/components/schemas/DigitalGoodsAuthCaptureSubOrderInstallmentPlans'
+      description: DIGITAL_GOODS `/auth` result. Exactly one sub-order; `subOrderId` is required and `merchantId` is optional.
+    DineOutAuthAuthorizationData:
+      title: DINE_OUT auth
+      allOf:
+        - $ref: '#/components/schemas/AuthAuthorizationData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. Requires `subOrderId` and `merchantId`, matching the request.
+              items:
+                $ref: '#/components/schemas/DineOutAuthCaptureSubOrderInstallmentPlans'
+      description: DINE_OUT `/auth` result. Exactly one sub-order; `subOrderId` and `merchantId` are required.
+    ExpressAuthAuthorizationData:
+      title: EXPRESS auth
+      allOf:
+        - $ref: '#/components/schemas/AuthAuthorizationData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. `subOrderId` and `merchantId` are optional and typically omitted.
+              items:
+                $ref: '#/components/schemas/ExpressAuthCaptureSubOrderInstallmentPlans'
+      description: EXPRESS `/auth` result. Same as TRANSPORT — exactly one sub-order; `subOrderId` and `merchantId` are optional.
     CaptureAckResponse:
       type: object
       required:
@@ -5829,6 +7459,9 @@ components:
             - $ref: '#/components/schemas/MartCaptureResultData'
             - $ref: '#/components/schemas/FoodCaptureResultData'
             - $ref: '#/components/schemas/TransportCaptureResultData'
+            - $ref: '#/components/schemas/DigitalGoodsCaptureResultData'
+            - $ref: '#/components/schemas/DineOutCaptureResultData'
+            - $ref: '#/components/schemas/ExpressCaptureResultData'
     CaptureResultData:
       allOf:
       - $ref: '#/components/schemas/PaymentResult'
@@ -5880,6 +7513,48 @@ components:
               items:
                 $ref: '#/components/schemas/TransportAuthCaptureSubOrderInstallmentPlans'
       description: TRANSPORT `/capture` result. Exactly one sub-order; `subOrderId` and `merchantId` are optional.
+    DigitalGoodsCaptureResultData:
+      title: DIGITAL_GOODS capture
+      allOf:
+        - $ref: '#/components/schemas/CaptureResultData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. Requires `subOrderId`, matching the request; `merchantId` is echoed when sent.
+              items:
+                $ref: '#/components/schemas/DigitalGoodsAuthCaptureSubOrderInstallmentPlans'
+      description: DIGITAL_GOODS `/capture` result. Exactly one sub-order; `subOrderId` is required and `merchantId` is optional.
+    DineOutCaptureResultData:
+      title: DINE_OUT capture
+      allOf:
+        - $ref: '#/components/schemas/CaptureResultData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. Requires `subOrderId` and `merchantId`, matching the request.
+              items:
+                $ref: '#/components/schemas/DineOutAuthCaptureSubOrderInstallmentPlans'
+      description: DINE_OUT `/capture` result. Exactly one sub-order; `subOrderId` and `merchantId` are required.
+    ExpressCaptureResultData:
+      title: EXPRESS capture
+      allOf:
+        - $ref: '#/components/schemas/CaptureResultData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. `subOrderId` and `merchantId` are optional and typically omitted.
+              items:
+                $ref: '#/components/schemas/ExpressAuthCaptureSubOrderInstallmentPlans'
+      description: EXPRESS `/capture` result. Same as TRANSPORT — exactly one sub-order; `subOrderId` and `merchantId` are optional.
     VoidAckResponse:
       type: object
       required:
@@ -5959,6 +7634,9 @@ components:
             - $ref: '#/components/schemas/MartReAuthAuthorizationData'
             - $ref: '#/components/schemas/FoodReAuthAuthorizationData'
             - $ref: '#/components/schemas/TransportReAuthAuthorizationData'
+            - $ref: '#/components/schemas/DigitalGoodsReAuthAuthorizationData'
+            - $ref: '#/components/schemas/DineOutReAuthAuthorizationData'
+            - $ref: '#/components/schemas/ExpressReAuthAuthorizationData'
     ReAuthAuthorizationData:
       allOf:
         - $ref: '#/components/schemas/AuthAuthorizationData'
@@ -6019,6 +7697,48 @@ components:
               items:
                 $ref: '#/components/schemas/TransportAuthCaptureSubOrderInstallmentPlans'
       description: TRANSPORT `/reAuth` result. Exactly one sub-order; `subOrderId` and `merchantId` are optional.
+    DigitalGoodsReAuthAuthorizationData:
+      title: DIGITAL_GOODS reAuth
+      allOf:
+        - $ref: '#/components/schemas/ReAuthAuthorizationData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. Requires `subOrderId`, matching the request; `merchantId` is echoed when sent.
+              items:
+                $ref: '#/components/schemas/DigitalGoodsAuthCaptureSubOrderInstallmentPlans'
+      description: DIGITAL_GOODS `/reAuth` result. Exactly one sub-order; `subOrderId` is required and `merchantId` is optional.
+    DineOutReAuthAuthorizationData:
+      title: DINE_OUT reAuth
+      allOf:
+        - $ref: '#/components/schemas/ReAuthAuthorizationData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. Requires `subOrderId` and `merchantId`, matching the request.
+              items:
+                $ref: '#/components/schemas/DineOutAuthCaptureSubOrderInstallmentPlans'
+      description: DINE_OUT `/reAuth` result. Exactly one sub-order; `subOrderId` and `merchantId` are required.
+    ExpressReAuthAuthorizationData:
+      title: EXPRESS reAuth
+      allOf:
+        - $ref: '#/components/schemas/ReAuthAuthorizationData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. `subOrderId` and `merchantId` are optional and typically omitted.
+              items:
+                $ref: '#/components/schemas/ExpressAuthCaptureSubOrderInstallmentPlans'
+      description: EXPRESS `/reAuth` result. Same as TRANSPORT — exactly one sub-order; `subOrderId` and `merchantId` are optional.
     PaymentStyle400Error:
       type: object
       required:
@@ -6196,15 +7916,16 @@ components:
         `/auth` and `/capture` installment result for one merchant sub-order.
         Echoes request `subOrders[].subOrderId` and `subOrders[].merchantId` where those fields were sent.
         Scenario-specific required flags: `MartAuthCaptureSubOrderInstallmentPlans`, `FoodAuthCaptureSubOrderInstallmentPlans`,
-        `TransportAuthCaptureSubOrderInstallmentPlans`.
+        `TransportAuthCaptureSubOrderInstallmentPlans`, `DigitalGoodsAuthCaptureSubOrderInstallmentPlans`,
+        `DineOutAuthCaptureSubOrderInstallmentPlans`, `ExpressAuthCaptureSubOrderInstallmentPlans`.
       properties:
         subOrderId:
           type: string
-          description: Sub-order identifier; must match `subOrders[].subOrderId` from the `/auth` or `/capture` request. Required for GRAB_MART and GRAB_FOOD; optional for TRANSPORT.
+          description: Sub-order identifier; must match `subOrders[].subOrderId` from the `/auth` or `/capture` request. Required for GRAB_MART, GRAB_FOOD, DIGITAL_GOODS, and DINE_OUT; optional for TRANSPORT and EXPRESS.
           maxLength: 64
         merchantId:
           type: string
-          description: Merchant identifier; must match `subOrders[].merchantId` from the `/auth` or `/capture` request. Required for GRAB_MART and GRAB_FOOD; omit for TRANSPORT.
+          description: Merchant identifier; must match `subOrders[].merchantId` from the `/auth` or `/capture` request. Required for GRAB_MART, GRAB_FOOD, and DINE_OUT; echoed for DIGITAL_GOODS when sent; omit for TRANSPORT and EXPRESS.
           maxLength: 128
         merchantName:
           type: string
@@ -6239,6 +7960,25 @@ components:
       allOf:
         - $ref: '#/components/schemas/SubOrderInstallmentPlans'
       description: TRANSPORT `/auth` and `/capture` sub-order installment result. Exactly one entry; `subOrderId` and `merchantId` are optional and typically omitted.
+    DigitalGoodsAuthCaptureSubOrderInstallmentPlans:
+      allOf:
+        - $ref: '#/components/schemas/SubOrderInstallmentPlans'
+        - type: object
+          required:
+            - subOrderId
+      description: DIGITAL_GOODS `/auth`, `/capture`, and `/reAuth` sub-order installment result. Requires `subOrderId`; `merchantId` is echoed when sent. Exactly one entry.
+    DineOutAuthCaptureSubOrderInstallmentPlans:
+      allOf:
+        - $ref: '#/components/schemas/SubOrderInstallmentPlans'
+        - type: object
+          required:
+            - subOrderId
+            - merchantId
+      description: DINE_OUT `/auth`, `/capture`, and `/reAuth` sub-order installment result. Requires `subOrderId` and `merchantId`; exactly one entry.
+    ExpressAuthCaptureSubOrderInstallmentPlans:
+      allOf:
+        - $ref: '#/components/schemas/SubOrderInstallmentPlans'
+      description: EXPRESS `/auth`, `/capture`, and `/reAuth` sub-order installment result. Same as TRANSPORT — exactly one entry; `subOrderId` and `merchantId` are optional and typically omitted.
     SubOrder:
       type: object
       description: Legacy SKU-dimension model retained for compatibility. Current payment APIs use `MerchantSubOrder`.
@@ -6464,11 +8204,11 @@ components:
             Also returned on terminal `/capture`, `/<captureNotifyUrl>`, and `GET /transactionDetail` (`paymentInfo.extendInfo`).
     PaymentRiskInfo:
       type: object
-      description: Risk payload for `/auth` and `/capture`. Sample fields are **for reference only** — partner and Atome agree the risk-control field set during integration. `driverInfo` and `tripMetadata` apply only when `extendInfo.orderType` is `TRANSPORT`.
+      description: Risk payload for `/auth` and `/capture`. Sample fields are **for reference only** — partner and Atome agree the risk-control field set during integration. `driverInfo` and `tripMetadata` apply when `extendInfo.orderType` is `TRANSPORT` or `EXPRESS`; for these two, `riskInfo`, `tripMetadata`, `tripMetadata.estimatedDistance`, and `tripMetadata.pickupLocation` are **required** (see `TripRiskInfo`). For `DINE_OUT`, `tripMetadata.pickupLocation` is **required** (see `DineOutRiskInfo`).
       properties:
         driverInfo:
           type: object
-          description: Driver information. Transport orders only.
+          description: Driver information. TRANSPORT and EXPRESS orders only.
           properties:
             averageRating:
               type: number
@@ -6478,16 +8218,49 @@ components:
               type: boolean
               description: Whether the driver is verified.
         tripMetadata:
-          type: object
-          description: Trip metadata. Transport orders only.
+          $ref: '#/components/schemas/TripMetadata'
+    TripMetadata:
+      type: object
+      description: Trip metadata. Required for TRANSPORT and EXPRESS (with `estimatedDistance` and `pickupLocation`); DINE_OUT sends `pickupLocation`.
+      properties:
+        estimatedDistance:
+          type: number
+          format: double
+          description: Estimated trip distance. Required for TRANSPORT and EXPRESS.
+        pickupLocation:
+          type: string
+          description: Pickup location. Required for TRANSPORT, EXPRESS, and DINE_OUT.
+    TripRiskInfo:
+      allOf:
+        - $ref: '#/components/schemas/PaymentRiskInfo'
+        - type: object
           properties:
-            estimatedDistance:
-              type: number
-              format: double
-              description: Estimated trip distance.
-            pickupLocation:
-              type: string
-              description: Pickup location.
+            tripMetadata:
+              allOf:
+                - $ref: '#/components/schemas/TripMetadata'
+                - type: object
+                  required:
+                    - estimatedDistance
+                    - pickupLocation
+          required:
+            - tripMetadata
+      description: TRANSPORT and EXPRESS `/auth`, `/capture`, and `/reAuth` `riskInfo`. `tripMetadata` is required, including `estimatedDistance` and `pickupLocation`; `driverInfo` is optional.
+    DineOutRiskInfo:
+      allOf:
+        - $ref: '#/components/schemas/PaymentRiskInfo'
+        - type: object
+          properties:
+            tripMetadata:
+              type: object
+              properties:
+                pickupLocation:
+                  type: string
+                  description: Pickup location. Required for DINE_OUT.
+              required:
+                - pickupLocation
+          required:
+            - tripMetadata
+      description: DINE_OUT `/auth`, `/capture`, and `/reAuth` `riskInfo`. `tripMetadata.pickupLocation` is required; `driverInfo` is not used.
     PlatformDeviceInfo:
       type: object
       description: |-
@@ -6609,11 +8382,17 @@ components:
         - get
     PaymentOrderType:
       type: string
-      description: Order business line that determines merchant and risk field semantics.
+      description: |
+        Order business line that determines merchant and risk field semantics.
+        `DIGITAL_GOODS` and `DINE_OUT` carry SKU detail like `GRAB_FOOD`; `EXPRESS` follows `TRANSPORT` (no SKU detail).
+        `DIGITAL_GOODS`, `DINE_OUT`, and `EXPRESS` support exactly one sub-order on `/payment-plan`, `/auth`, `/capture`, and `/reAuth`.
       enum:
         - TRANSPORT
         - GRAB_FOOD
         - GRAB_MART
+        - DIGITAL_GOODS
+        - DINE_OUT
+        - EXPRESS
     CreditSceneType:
       type: string
       description: Entry scene where the user started the credit application on the partner UI.
@@ -7361,7 +9140,7 @@ components:
       - currency
     RefundResult:
       type: object
-      description: Refund `data` payload. Scenario-specific `subOrders[]` rules — see `MartRefundResult`, `FoodRefundResult`, and `TransportRefundResult`.
+      description: Refund `data` payload. Scenario-specific `subOrders[]` rules — see `MartRefundResult`, `FoodRefundResult`, `TransportRefundResult`, `DigitalGoodsRefundResult`, `DineOutRefundResult`, and `ExpressRefundResult`.
       properties:
         requestId:
           type: string
@@ -7404,7 +9183,7 @@ components:
           $ref: '#/components/schemas/CurrencyCode'
         subOrders:
           type: array
-          description: Per-merchant refund result. Echoes request `subOrderId` and `merchantId` per scenario — see `MartSubOrderRefundInfo`, `FoodSubOrderRefundInfo`, and `TransportSubOrderRefundInfo`.
+          description: Per-merchant refund result. Echoes request `subOrderId` and `merchantId` per scenario — see `MartSubOrderRefundInfo`, `FoodSubOrderRefundInfo`, `TransportSubOrderRefundInfo`, `DigitalGoodsSubOrderRefundInfo`, `DineOutSubOrderRefundInfo`, and `ExpressSubOrderRefundInfo`.
           items:
             $ref: '#/components/schemas/SubOrderRefundInfo'
         accountChanges:
@@ -7457,6 +9236,48 @@ components:
               items:
                 $ref: '#/components/schemas/TransportSubOrderRefundInfo'
       description: TRANSPORT refund result. Exactly one sub-order; `merchantId` and `subOrderId` are optional.
+    DigitalGoodsRefundResult:
+      title: DIGITAL_GOODS refund
+      allOf:
+        - $ref: '#/components/schemas/RefundResult'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. `merchantId` is echoed when sent; `subOrderId` is optional.
+              items:
+                $ref: '#/components/schemas/DigitalGoodsSubOrderRefundInfo'
+      description: DIGITAL_GOODS refund result. Exactly one sub-order; `merchantId` is echoed when the request sent it.
+    DineOutRefundResult:
+      title: DINE_OUT refund
+      allOf:
+        - $ref: '#/components/schemas/RefundResult'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. `merchantId` and `subOrderId` are optional.
+              items:
+                $ref: '#/components/schemas/DineOutSubOrderRefundInfo'
+      description: DINE_OUT refund result. Exactly one sub-order; `merchantId` and `subOrderId` are optional.
+    ExpressRefundResult:
+      title: EXPRESS refund
+      allOf:
+        - $ref: '#/components/schemas/RefundResult'
+        - type: object
+          properties:
+            subOrders:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. `merchantId` and `subOrderId` are optional and typically omitted.
+              items:
+                $ref: '#/components/schemas/ExpressSubOrderRefundInfo'
+      description: EXPRESS refund result. Same as TRANSPORT — exactly one sub-order; `merchantId` and `subOrderId` are optional.
     RefundAckResponse:
       type: object
       description: Acknowledgement payload returned by Atome for `/refund` and `/query-refund`.
@@ -7487,6 +9308,9 @@ components:
             - $ref: '#/components/schemas/MartRefundResult'
             - $ref: '#/components/schemas/FoodRefundResult'
             - $ref: '#/components/schemas/TransportRefundResult'
+            - $ref: '#/components/schemas/DigitalGoodsRefundResult'
+            - $ref: '#/components/schemas/DineOutRefundResult'
+            - $ref: '#/components/schemas/ExpressRefundResult'
       required:
         - code
         - message
@@ -7496,7 +9320,8 @@ components:
         `/payment-plan` result for one merchant sub-order.
         Echoes request `subOrders[].merchantId` and `subOrders[].subOrderId` where those fields were sent.
         Scenario-specific required flags: `MartPaymentPlanSubOrderInstallmentPlans`, `FoodPaymentPlanSubOrderInstallmentPlans`,
-        `TransportPaymentPlanSubOrderInstallmentPlans`.
+        `TransportPaymentPlanSubOrderInstallmentPlans`, `DigitalGoodsPaymentPlanSubOrderInstallmentPlans`,
+        `DineOutPaymentPlanSubOrderInstallmentPlans`, `ExpressPaymentPlanSubOrderInstallmentPlans`.
       properties:
         subOrderId:
           type: string
@@ -7504,7 +9329,7 @@ components:
           maxLength: 64
         merchantId:
           type: string
-          description: Merchant identifier; must match `subOrders[].merchantId` from the `/payment-plan` request. Required for GRAB_MART; optional for GRAB_FOOD; omit for TRANSPORT.
+          description: Merchant identifier; must match `subOrders[].merchantId` from the `/payment-plan` request. Required for GRAB_MART and DINE_OUT; optional for GRAB_FOOD and DIGITAL_GOODS; omit for TRANSPORT and EXPRESS.
           maxLength: 128
         merchantName:
           type: string
@@ -7534,11 +9359,29 @@ components:
       allOf:
         - $ref: '#/components/schemas/PaymentPlanSubOrderInstallmentPlans'
       description: TRANSPORT `/payment-plan` sub-order installment result. Exactly one entry; `merchantId` and `subOrderId` are optional and typically omitted.
+    DigitalGoodsPaymentPlanSubOrderInstallmentPlans:
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanSubOrderInstallmentPlans'
+      description: DIGITAL_GOODS `/payment-plan` sub-order installment result. Exactly one entry; `merchantId` and `subOrderId` are optional.
+    DineOutPaymentPlanSubOrderInstallmentPlans:
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanSubOrderInstallmentPlans'
+        - type: object
+          required:
+            - merchantId
+      description: DINE_OUT `/payment-plan` sub-order installment result. Exactly one entry; requires `merchantId`; `subOrderId` is optional.
+    ExpressPaymentPlanSubOrderInstallmentPlans:
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanSubOrderInstallmentPlans'
+      description: EXPRESS `/payment-plan` sub-order installment result. Same as TRANSPORT — exactly one entry; `merchantId` and `subOrderId` are optional and typically omitted.
     PaymentPlanAckResponse:
       oneOf:
         - $ref: '#/components/schemas/MartPaymentPlanAckResponse'
         - $ref: '#/components/schemas/FoodPaymentPlanAckResponse'
         - $ref: '#/components/schemas/TransportPaymentPlanAckResponse'
+        - $ref: '#/components/schemas/DigitalGoodsPaymentPlanAckResponse'
+        - $ref: '#/components/schemas/DineOutPaymentPlanAckResponse'
+        - $ref: '#/components/schemas/ExpressPaymentPlanAckResponse'
     PaymentPlanAckResponseBase:
       type: object
       description: Acknowledgement payload returned by Atome.
@@ -7629,6 +9472,33 @@ components:
             data:
               $ref: '#/components/schemas/TransportPaymentPlanResultData'
       description: TRANSPORT `/payment-plan` result. Exactly one sub-order; `merchantId` and `subOrderId` are typically omitted.
+    DigitalGoodsPaymentPlanAckResponse:
+      title: DIGITAL_GOODS payment-plan
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanAckResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/DigitalGoodsPaymentPlanResultData'
+      description: DIGITAL_GOODS `/payment-plan` result. Exactly one sub-order; `merchantId` and `subOrderId` are optional.
+    DineOutPaymentPlanAckResponse:
+      title: DINE_OUT payment-plan
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanAckResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/DineOutPaymentPlanResultData'
+      description: DINE_OUT `/payment-plan` result. Exactly one sub-order; `merchantId` is required.
+    ExpressPaymentPlanAckResponse:
+      title: EXPRESS payment-plan
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanAckResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ExpressPaymentPlanResultData'
+      description: EXPRESS `/payment-plan` result. Same as TRANSPORT — exactly one sub-order; `merchantId` and `subOrderId` are typically omitted.
     MartPaymentPlanResultData:
       title: GRAB_MART payment-plan data
       allOf:
@@ -7667,6 +9537,45 @@ components:
               description: Exactly one entry. `merchantId` and `subOrderId` are optional and typically omitted.
               items:
                 $ref: '#/components/schemas/TransportPaymentPlanSubOrderInstallmentPlans'
+    DigitalGoodsPaymentPlanResultData:
+      title: DIGITAL_GOODS payment-plan data
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanResultData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. `merchantId` and `subOrderId` are optional.
+              items:
+                $ref: '#/components/schemas/DigitalGoodsPaymentPlanSubOrderInstallmentPlans'
+    DineOutPaymentPlanResultData:
+      title: DINE_OUT payment-plan data
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanResultData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. Requires `merchantId`, matching the request. `subOrderId` is optional.
+              items:
+                $ref: '#/components/schemas/DineOutPaymentPlanSubOrderInstallmentPlans'
+    ExpressPaymentPlanResultData:
+      title: EXPRESS payment-plan data
+      allOf:
+        - $ref: '#/components/schemas/PaymentPlanResultData'
+        - type: object
+          properties:
+            subOrderInstallmentPlans:
+              type: array
+              minItems: 1
+              maxItems: 1
+              description: Exactly one entry. `merchantId` and `subOrderId` are optional and typically omitted.
+              items:
+                $ref: '#/components/schemas/ExpressPaymentPlanSubOrderInstallmentPlans'
     PaymentPlanInstallmentPlan:
       type: object
       properties:
@@ -7832,6 +9741,9 @@ components:
       - $ref: '#/components/schemas/MartRefundRequest'
       - $ref: '#/components/schemas/FoodRefundRequest'
       - $ref: '#/components/schemas/TransportRefundRequest'
+      - $ref: '#/components/schemas/DigitalGoodsRefundRequest'
+      - $ref: '#/components/schemas/DineOutRefundRequest'
+      - $ref: '#/components/schemas/ExpressRefundRequest'
     BaseRefundRequest:
       type: object
       properties:
@@ -7858,8 +9770,9 @@ components:
           description: |
             Merchant-dimension sub-orders to refund.
             **GRAB_MART:** one entry per merchant; multiple entries allowed.
-            **GRAB_FOOD and TRANSPORT: exactly one entry.**
-            `merchantId` is required for GRAB_MART, and optional for GRAB_FOOD and TRANSPORT.
+            **GRAB_FOOD, TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS: exactly one entry.**
+            `merchantId` is required for GRAB_MART. Optional for GRAB_FOOD, TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS;
+            when sent for these scenarios it is not validated and is echoed in the refund result.
             `subOrderId` is optional for all scenarios.
           items:
             $ref: '#/components/schemas/SubOrderRefundRequest'
@@ -7907,6 +9820,33 @@ components:
             type: string
             enum:
             - TRANSPORT
+    DigitalGoodsRefundExtendInfo:
+      allOf:
+      - $ref: '#/components/schemas/RefundExtendInfo'
+      - type: object
+        properties:
+          orderType:
+            type: string
+            enum:
+            - DIGITAL_GOODS
+    DineOutRefundExtendInfo:
+      allOf:
+      - $ref: '#/components/schemas/RefundExtendInfo'
+      - type: object
+        properties:
+          orderType:
+            type: string
+            enum:
+            - DINE_OUT
+    ExpressRefundExtendInfo:
+      allOf:
+      - $ref: '#/components/schemas/RefundExtendInfo'
+      - type: object
+        properties:
+          orderType:
+            type: string
+            enum:
+            - EXPRESS
     MartRefundRequest:
       title: GRAB_MART refund
       description: Multiple sub-orders; `merchantId` required on each sub-order.
@@ -7951,6 +9891,51 @@ components:
               $ref: '#/components/schemas/SubOrderRefundRequest'
           extendInfo:
             $ref: '#/components/schemas/TransportRefundExtendInfo'
+    DigitalGoodsRefundRequest:
+      title: DIGITAL_GOODS refund
+      description: Exactly one sub-order; only `amount` required; `merchantId` optional.
+      allOf:
+      - $ref: '#/components/schemas/BaseRefundRequest'
+      - type: object
+        properties:
+          subOrders:
+            type: array
+            minItems: 1
+            maxItems: 1
+            items:
+              $ref: '#/components/schemas/SubOrderRefundRequest'
+          extendInfo:
+            $ref: '#/components/schemas/DigitalGoodsRefundExtendInfo'
+    DineOutRefundRequest:
+      title: DINE_OUT refund
+      description: Exactly one sub-order; only `amount` required; `merchantId` optional.
+      allOf:
+      - $ref: '#/components/schemas/BaseRefundRequest'
+      - type: object
+        properties:
+          subOrders:
+            type: array
+            minItems: 1
+            maxItems: 1
+            items:
+              $ref: '#/components/schemas/SubOrderRefundRequest'
+          extendInfo:
+            $ref: '#/components/schemas/DineOutRefundExtendInfo'
+    ExpressRefundRequest:
+      title: EXPRESS refund
+      description: Same as TRANSPORT. Exactly one sub-order; only `amount` required.
+      allOf:
+      - $ref: '#/components/schemas/BaseRefundRequest'
+      - type: object
+        properties:
+          subOrders:
+            type: array
+            minItems: 1
+            maxItems: 1
+            items:
+              $ref: '#/components/schemas/SubOrderRefundRequest'
+          extendInfo:
+            $ref: '#/components/schemas/ExpressRefundExtendInfo'
     MerchantSubOrderRefundRequest:
       allOf:
       - $ref: '#/components/schemas/SubOrderRefundRequest'
@@ -7968,8 +9953,13 @@ components:
         | GRAB_MART | One per merchant; multiple allowed | `merchantId`, `amount` | `subOrderId`, `merchantName`, `quantity` |
         | GRAB_FOOD | **Exactly one** | `amount` | `merchantId`, `subOrderId`, `quantity` |
         | TRANSPORT | **Exactly one** | `amount` | `merchantId`, `subOrderId`, `quantity` |
+        | DIGITAL_GOODS | **Exactly one** | `amount` | `merchantId`, `subOrderId`, `merchantName`, `quantity` |
+        | DINE_OUT | **Exactly one** | `amount` | `merchantId`, `subOrderId`, `merchantName`, `quantity` |
+        | EXPRESS | **Exactly one** | `amount` | `merchantId`, `subOrderId`, `quantity` |
 
         The request schema uses `extendInfo.orderType` to enforce the entry count and the `merchantId` requirement, which applies to GRAB_MART only.
+        For single sub-order scenarios (all except GRAB_MART), Atome refunds the only sub-order of the original capture;
+        `merchantId` is not validated and is echoed in the refund result as sent.
       properties:
         subOrderId:
           type: string
@@ -7977,7 +9967,7 @@ components:
           maxLength: 64
         merchantId:
           type: string
-          description: Merchant identifier. Required for GRAB_MART; optional for GRAB_FOOD and TRANSPORT.
+          description: Merchant identifier. Required for GRAB_MART and must match the originating `/capture` `subOrders[].merchantId`. Optional for GRAB_FOOD, TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS; when sent it is not validated and is echoed in the refund result.
           maxLength: 128
         merchantName:
           type: string
@@ -7995,7 +9985,8 @@ components:
       description: |
         Refund result for one merchant-dimension sub-order.
         Echoes request `subOrders[].merchantId` and `subOrders[].subOrderId` where those fields were sent.
-        Scenario-specific required flags: `MartSubOrderRefundInfo`, `FoodSubOrderRefundInfo`, `TransportSubOrderRefundInfo`.
+        Scenario-specific required flags: `MartSubOrderRefundInfo`, `FoodSubOrderRefundInfo`, `TransportSubOrderRefundInfo`,
+        `DigitalGoodsSubOrderRefundInfo`, `DineOutSubOrderRefundInfo`, `ExpressSubOrderRefundInfo`.
       properties:
         subOrderId:
           type: string
@@ -8003,7 +9994,7 @@ components:
           maxLength: 64
         merchantId:
           type: string
-          description: Merchant identifier; must match `subOrders[].merchantId` from the refund request. Required for GRAB_MART; optional for GRAB_FOOD and TRANSPORT.
+          description: Merchant identifier; echo of `subOrders[].merchantId` from the refund request. Required for GRAB_MART; for GRAB_FOOD, TRANSPORT, DIGITAL_GOODS, DINE_OUT, and EXPRESS it is present only when the request sent it.
           maxLength: 128
         merchantName:
           type: string
@@ -8046,6 +10037,18 @@ components:
       allOf:
         - $ref: '#/components/schemas/SubOrderRefundInfo'
       description: TRANSPORT refund sub-order result. Exactly one entry; `merchantId` and `subOrderId` are optional and typically omitted.
+    DigitalGoodsSubOrderRefundInfo:
+      allOf:
+        - $ref: '#/components/schemas/SubOrderRefundInfo'
+      description: DIGITAL_GOODS refund sub-order result. Exactly one entry; `merchantId` is echoed when the request sent it; `subOrderId` is optional.
+    DineOutSubOrderRefundInfo:
+      allOf:
+        - $ref: '#/components/schemas/SubOrderRefundInfo'
+      description: DINE_OUT refund sub-order result. Exactly one entry; `merchantId` and `subOrderId` are optional.
+    ExpressSubOrderRefundInfo:
+      allOf:
+        - $ref: '#/components/schemas/SubOrderRefundInfo'
+      description: EXPRESS refund sub-order result. Same as TRANSPORT — exactly one entry; `merchantId` and `subOrderId` are optional and typically omitted.
     CommerceInstallmentPlan:
       type: object
       properties:
@@ -8576,19 +10579,17 @@ components:
           pattern: '^\+628\d{8,12}$'
         relation:
           type: string
-          description: 'Sent by Grab. Relationship to the applicant. Enum values are examples only; the value Grab sends is agreed with risk control.'
+          description: Sent by Grab. Relationship to the applicant.
           enum:
-          - SPOUSE
-          - SIBLINGS
-          - PARENTS
-          - RELATIVES
-          - COLLEAGUES
-          - CHILDREN
-          - FRIENDS
-          - OTHERS
+          - Bapak / Ibu
+          - Saudara / Sepupu
+          - Paman / Bibi
+          - Anak
+          - Kakek / Nenek
+          - Suami / Istri
     WorkInformation:
       type: object
-      description: 'Work and income information. Optional. Grab sends `employerName`, `monthlyIncome`, `jobIndustry`, and `jobPosition`. `workSince` and `payrollPeriod` stay in the structure and are not sent by Grab. Enum values are examples only; the values Grab sends are agreed with risk control.'
+      description: 'Work and income information. Optional. Grab sends `employerName`, `monthlyIncome`, `jobIndustry`, and `jobPosition`. `workSince` and `payrollPeriod` stay in the structure and are not sent by Grab. Their enums are examples only.'
       properties:
         employerName:
           type: string
@@ -8609,48 +10610,130 @@ components:
           - '> 5 YEARS'
         monthlyIncome:
           type: string
-          description: 'Sent by Grab. Monthly income band, in IDR. Enum values are examples only; the value Grab sends is agreed with risk control.'
+          description: Sent by Grab. Monthly income band.
           enum:
-          - '> Rp 50.000.000'
-          - Rp 25.000.001 - 50.000.000
-          - Rp 15.000.001 - 25.000.000
-          - Rp 8.000.001 - 15.000.000
-          - Rp 5.000.001 - 8.000.000
-          - Rp 3.000.000 - 5.000.000
+          - '< Rp. 12,500,000'
+          - 'Rp. 12,000,001 - Rp. 50,000,000'
+          - 'Rp. 50,000,001 - Rp. 500,000,000'
+          - 'Rp. 500,000,001 - RP. 50,000,000,000'
+          - '> Rp. 50,000,000,000'
         jobIndustry:
           type: string
-          description: 'Sent by Grab. Job industry. Enum values are examples only; the value Grab sends is agreed with risk control.'
+          description: Sent by Grab. Job industry.
           enum:
-          - Agriculture, forestry & fishery
-          - Mining and excavation
-          - Oil and gas
-          - Electricity, gas, and water
-          - Building
-          - Hotel and restaurant
-          - Transportation
-          - Communication
-          - Finance
-          - Government service
-          - Private services
-          - Media, film
-          - Military
-          - Indonesia national police
-          - Lawyer firm
-          - Others
-          - Education
-          - Medical services
-          - Recreation
-          - Trade
-          - Manufacturing
+          - Konsumtif
+          - Pertanian, Perburuan dan Kehutanan
+          - Perikanan
+          - Pertambangan dan Penggalian
+          - Industri Pengolahan
+          - Listrik, Gas, dan Air
+          - Konstruksi
+          - Perdagangan Besar dan Eceran
+          - Penyediaan Akomodasi dan Penyediaan Makan Minum
+          - Transportasi, Pergudangan, dan Komunikasi
+          - Perantara Keuangan
+          - Real Estate, Usaha Persewaan, dan Jasa Perusahaan
+          - Administrasi Pemerintahan, Pertahanan, dan Jaminan Sosial Wajib
+          - Jasa Pendidikan
+          - Jasa Kesehatan dan Kegiatan Sosial
+          - Kegiatan Organisasi Yang Tidak Diklasifikasi Ditempat Lain
+          - Jasa Perorangan yang Melayani Rumah Tangga
+          - Badan Internasional dan Badan Ekstra Internasional Lainnya
+          - Kegiatan yang Belum Jelas Batasannya
+          - Sektor Ekonomi Bukan Lapangan Usaha
+          - Rumah Tangga
+          - Bukan Lapangan Usaha Lainnya
         jobPosition:
           type: string
-          description: 'Sent by Grab. Job position. Enum values are examples only; the value Grab sends is agreed with risk control.'
+          description: Sent by Grab. Profession.
           enum:
-          - SUPERVISOR
-          - DIRECTOR
-          - MANAGER
-          - STAFF
-          - OTHERS
+          - Pelajar/Mahasiswa
+          - Ibu Rumah Tangga
+          - Karyawan BUMD
+          - PNS
+          - Karyawan Swasta
+          - Wiraswasta
+          - Kepolisian Ri
+          - Profesional
+          - Pensiunan
+          - Akuntan
+          - Selebriti
+          - Dosen
+          - Lain-lain
+          - Tidak bekerja/bukan pelajar
+          - Perdagangan
+          - Petani/Pekebun
+          - Peternak
+          - Nelayan/Perikanan
+          - Industri
+          - Konstruksi
+          - Transportasi
+          - Karyawan Honorer
+          - Buruh Harian Lepas
+          - Buruh Tani/Perkebunan
+          - Buruh Nelayan/Perikanan
+          - Buruh Peternakan
+          - Pembantu Rumah Tangga
+          - Tukang Cukur
+          - Tukang Listrik
+          - Tukang Batu
+          - Tukang Kayu
+          - Tukang Sol Sepatu
+          - Tukang Las/Pandai Besi
+          - Tukang Jahit
+          - Tukang Gigi
+          - Penata Rias
+          - Penata Busana
+          - Penata Rambut
+          - Mekanik
+          - Seniman
+          - Tabib
+          - Paraji
+          - Perancang Busana
+          - Penterjemah
+          - Imam Mesjid
+          - Pendeta
+          - Pastor
+          - Wartawan
+          - Ustadz/Mubaligh
+          - Juru Masak
+          - Promotor Acara
+          - Anggota DPR-RI
+          - Anggota DPD
+          - Anggota BPK
+          - Presiden
+          - Wakil Presiden
+          - Anggota Mahkamah Konstitusi
+          - Anggota Kabinet/Kementerian
+          - Duta Besar
+          - Gubernur
+          - Wakil Gubernur
+          - Bupati
+          - Wakil Bupati
+          - Walikota
+          - Wakil Walikota
+          - Anggota DPRD Provinsi
+          - Anggota DPRD Kabupaten/Kota
+          - Pilot
+          - Arsitek
+          - Konsultan
+          - Dokter
+          - Bidan
+          - Perawat
+          - Apoteker
+          - Psikiater/Psikolog
+          - Penyiar Televisi
+          - Penyiar Radio
+          - Pelaut
+          - Peneliti
+          - Sopir
+          - Pialang
+          - Paranormal
+          - Pedagang
+          - Perangkat Desa
+          - Kepala Desa
+          - Biarawati
+          - Badan Hukum
         payrollPeriod:
           type: string
           description: 'Retained in the structure. Not sent by Grab. Enum values are examples only.'
@@ -8694,7 +10777,7 @@ components:
       properties:
         payDay:
           type: integer
-          description: 'Repayment day of the bill period. Example values: `2`, `10`, `25`. Enum values are examples only. Not sent by Grab.'
+          description: 'Repayment day of the bill period. Not sent by Grab. Enum values are examples only.'
           enum:
           - 2
           - 10
@@ -8709,7 +10792,7 @@ components:
 
         Use **Non-overlap** or **Overlap** request body by user type. `platformInformation` is required in both.
 
-        Financial information is optional on both bodies. Grab sends `individualProfile.manuallyEducation`, `workInformation.employerName`, `workInformation.monthlyIncome`, `workInformation.jobIndustry`, `workInformation.jobPosition`, and `emergencyContact.name` / `phone` / `relation`. The other financial fields stay in the schema and are not sent by Grab. Financial-information enum values are examples only. The values Grab sends are agreed with risk control.
+        Financial information is optional on both bodies. Grab sends `individualProfile.manuallyEducation`, `workInformation.employerName`, `workInformation.monthlyIncome`, `workInformation.jobIndustry`, `workInformation.jobPosition`, and `emergencyContact.name` / `phone` / `relation`. The other financial fields stay in the schema and are not sent by Grab. Enums on those fields are examples only.
 
         '
       required:
@@ -8756,14 +10839,6 @@ components:
               - fullName
               - birthPlace
               - manuallyBirthDate
-              - jobType
-              - ocrProvince
-              - ocrCity
-              - ocrDistrict
-              - ocrGender
-              - ocrReligion
-              - manuallyRt
-              - manuallyRw
               - manuallyExpiredDate
               - manuallyCitizenship
               properties:
@@ -8796,13 +10871,13 @@ components:
                   type: string
                 ocrReligion:
                   type: string
-                  description: Religion on the ID.
+                  description: Religion on the ID. Optional.
                   minLength: 2
                   maxLength: 30
                   pattern: '^[A-Za-z ]{2,30}$'
                 ocrGender:
                   type: string
-                  description: Gender on the ID.
+                  description: Gender on the ID. Optional.
                   minLength: 3
                   maxLength: 5
                   pattern: '^(MAN|WOMAN)$'
@@ -8819,27 +10894,28 @@ components:
                   pattern: '^(19|20)\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'
                 ocrProvince:
                   type: string
-                  description: Province on the ID as extracted by OCR.
+                  description: Province on the ID as extracted by OCR. Optional.
                   minLength: 2
                   maxLength: 60
                   pattern: '^[\u00C0-\u024Fa-zA-Z0-9\s,.\-\/()]{2,60}$'
                 ocrCity:
                   type: string
-                  description: City / regency on the ID as extracted by OCR.
+                  description: City / regency on the ID as extracted by OCR. Optional.
                   minLength: 2
                   maxLength: 60
                   pattern: '^[\u00C0-\u024Fa-zA-Z0-9\s,.\-\/()]{2,60}$'
                 ocrDistrict:
                   type: string
-                  description: District on the ID as extracted by OCR.
+                  description: District on the ID as extracted by OCR. Optional.
                   minLength: 2
                   maxLength: 60
                   pattern: '^[\u00C0-\u024Fa-zA-Z0-9\s,.\-\/()]{2,60}$'
                 jobType:
                   type: string
-                  description: Job type as extracted by OCR.
+                  description: Job type as extracted by OCR. Optional.
                 ocrMaritalStatus:
                   type: string
+                  description: Marital status on the ID. Optional.
                   enum:
                   - SINGLE
                   - MARRIED
@@ -8864,7 +10940,7 @@ components:
                   type: string
                   description: |-
                     RT (neighborhood unit) on the ID as extracted by OCR.
-                    Fixed 3-digit format.
+                    Fixed 3-digit format. Optional.
                   pattern: '^\d{3}$'
                   minLength: 3
                   maxLength: 3
@@ -8872,7 +10948,7 @@ components:
                   type: string
                   description: |-
                     RW (community unit) on the ID as extracted by OCR.
-                    Fixed 3-digit format.
+                    Fixed 3-digit format. Optional.
                   pattern: '^\d{3}$'
                   minLength: 3
                   maxLength: 3
@@ -8888,15 +10964,17 @@ components:
                 - Maximum resolution of 4096 x 4096
             manuallyEducation:
               type: string
-              description: 'Sent by Grab. Education level. Optional. Enum values are examples only; the value Grab sends is agreed with risk control.'
+              description: Sent by Grab. Education level. Optional.
               enum:
-              - PRIMARY
-              - JUNIOR SCHOOL
-              - SENIOR HIGH SCHOOL
-              - DIPLOMA
-              - BACHELOR
-              - MASTER
-              - PHD DOCTOR
+              - SD
+              - SMP
+              - SMA/SMK
+              - Diploma
+              - SARJANA
+              - MAGISTER
+              - DOKTOR
+              - Lainnya
+              - Badan Hukum
             motherMaidenName:
               type: string
               description: |-

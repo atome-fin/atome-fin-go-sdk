@@ -131,8 +131,8 @@ const (
 )
 
 // IsValid reports whether e is a spec-defined repayment event.
-// Decoding NEVER goes through IsValid (forward-compat). Use at the
-// validator layer or in business-logic switches.
+// Decoding NEVER goes through IsValid (forward-compat). Use it in
+// business-logic switches; request fields are not validated locally.
 func (e RepaymentEvent) IsValid() bool {
 	switch e {
 	case RepaymentEventNormal, RepaymentEventAtomeRepayment, RepaymentEventOverpaidRepayment:

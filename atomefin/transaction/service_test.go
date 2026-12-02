@@ -205,26 +205,17 @@ func TestService_TransactionDetail_Success(t *testing.T) {
 	}
 }
 
-func TestService_TransactionDetail_Validate(t *testing.T) {
+func TestService_TransactionDetail_PassesEmptyParamsThrough(t *testing.T) {
+	var gotQuery string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on validation failure")
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
-	svc := transaction.New(c)
-
-	if _, err := svc.TransactionDetail(context.Background(), "", "u", transaction.TransactionTypePayment); err == nil {
-		t.Error("empty requestId must reject")
-	} else {
-		mustValidationError(t, err, "requestId")
+	if _, err := transaction.New(c).TransactionDetail(context.Background(), "", "", ""); err != nil {
+		t.Fatalf("TransactionDetail: %v; want pass-through", err)
 	}
-	if _, err := svc.TransactionDetail(context.Background(), "r", "", transaction.TransactionTypePayment); err == nil {
-		t.Error("empty externalReferenceUid must reject")
-	} else {
-		mustValidationError(t, err, "externalReferenceUid")
-	}
-	if _, err := svc.TransactionDetail(context.Background(), "r", "u", ""); err == nil {
-		t.Error("empty transactionType must reject")
-	} else {
-		mustValidationError(t, err, "transactionType")
+	if gotQuery == "" {
+		t.Error("query empty; params must be transmitted")
 	}
 }
 
@@ -322,30 +313,20 @@ func TestNilService_AllMethodsReturnError(t *testing.T) {
 
 // ---------- Validation ----------
 
-func TestTransactions_Validate(t *testing.T) {
+func TestTransactions_PassesMalformedParamsThrough(t *testing.T) {
+	var gotQuery string
 	c := mustClient(t, httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on validation failure")
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	})))
-	svc := transaction.New(c)
-
-	cases := []struct {
-		name      string
-		p         *transaction.TransactionsParams
-		wantField string
-	}{
-		{"missing-externalReferenceUid", &transaction.TransactionsParams{StartDate: "20260501", EndDate: "20260531", TransactionType: transaction.TransactionTypePayment}, "externalReferenceUid"},
-		{"missing-startDate", &transaction.TransactionsParams{ExternalReferenceUID: "u", EndDate: "20260531", TransactionType: transaction.TransactionTypePayment}, "startDate"},
-		{"missing-endDate", &transaction.TransactionsParams{ExternalReferenceUID: "u", StartDate: "20260501", TransactionType: transaction.TransactionTypePayment}, "endDate"},
-		{"missing-transactionType", &transaction.TransactionsParams{ExternalReferenceUID: "u", StartDate: "20260501", EndDate: "20260531"}, "transactionType"},
-		{"negative-start", &transaction.TransactionsParams{ExternalReferenceUID: "u", StartDate: "20260501", EndDate: "20260531", TransactionType: transaction.TransactionTypePayment, Start: -1}, "start"},
-		{"negative-count", &transaction.TransactionsParams{ExternalReferenceUID: "u", StartDate: "20260501", EndDate: "20260531", TransactionType: transaction.TransactionTypePayment, Count: -1}, "count"},
-		{"oversize-count", &transaction.TransactionsParams{ExternalReferenceUID: "u", StartDate: "20260501", EndDate: "20260531", TransactionType: transaction.TransactionTypePayment, Count: 51}, "count"},
+	p := &transaction.TransactionsParams{
+		StartDate: "-1", EndDate: "", TransactionType: "", Start: -1, Count: 51,
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.Transactions(context.Background(), tc.p)
-			mustValidationError(t, err, tc.wantField)
-		})
+	if _, err := transaction.New(c).Transactions(context.Background(), p); err != nil {
+		t.Fatalf("Transactions: %v; want pass-through", err)
+	}
+	if !strings.Contains(gotQuery, "startDate=-1") {
+		t.Errorf("RawQuery = %q; want startDate transmitted verbatim", gotQuery)
 	}
 }
 
@@ -374,15 +355,20 @@ func TestTransactionType_StringIsWireLiteral(t *testing.T) {
 	}
 }
 
-// ---------- Required query params ----------
+// ---------- nil params ----------
 
-func TestTransactions_NilParamsRejected(t *testing.T) {
+func TestTransactions_NilParamsStillCallsServer(t *testing.T) {
+	var gotQuery string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server must NOT be reached on nil params")
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"code":"SUCCESS","message":"ok"}`))
 	}))
 	defer srv.Close()
 
-	c := mustClient(t, srv)
-	_, err := transaction.New(c).Transactions(context.Background(), nil)
-	mustValidationError(t, err, "externalReferenceUid")
+	if _, err := transaction.New(mustClient(t, srv)).Transactions(context.Background(), nil); err != nil {
+		t.Fatalf("Transactions(nil): %v; want pass-through", err)
+	}
+	if gotQuery == "" {
+		t.Error("query empty; pagination defaults must still be sent")
+	}
 }

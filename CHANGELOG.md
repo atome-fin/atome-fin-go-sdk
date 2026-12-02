@@ -7,6 +7,67 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 post-1.0. Pre-1.0 minor versions may break.
 
+## [0.9.4] — 2026-12-02
+
+Syncs the SDK to the upstream partner white-label `G` spec pinned as
+`swagger-2026-12-02-e0745d3d.yaml`, covering the upstream changes from
+2026-11-03 through 2026-12-02.
+
+### Added
+
+- **Three new consumption order types on payment and refund.**
+  `payment.OrderTypeDigitalGoods` (`DIGITAL_GOODS`),
+  `payment.OrderTypeDineOut` (`DINE_OUT`), and
+  `payment.OrderTypeExpress` (`EXPRESS`) are accepted by
+  `/payment-plan`, `/auth`, `/capture`, `/reAuth`, and `/refund`, and
+  are mirrored as `refund.OrderTypeDigitalGoods` /
+  `refund.OrderTypeDineOut` / `refund.OrderTypeExpress`.
+  `PaymentOrderType.IsValid` recognises all six spec values.
+- **Wider SKU / risk shapes documented in the type comments** — the
+  existing `SubOrder`, `SkuInfo`, `MainOrderExtendInfo`,
+  `PaymentRiskInfo`, and `TripMetadata` structs already carry every
+  field the new scenarios use; no wire type changes were required.
+
+### Changed
+
+- **Client-side request-field validation removed.** Payment, refund,
+  credit, repayment, bill, transaction, and virtual-account calls no
+  longer reject requests for empty required fields, `maxLength`
+  overruns, out-of-range enums, zero/negative amounts, sub-order
+  counts, or cross-field sums. Structs are serialised verbatim and the
+  gateway owns every request-shape rule. Remaining local errors are
+  limited to unusable inputs: nil `*Client` / `*Service`, nil request
+  pointers, and missing signer / encrypt configuration.
+- **Legacy validator definitions retained for source compatibility.**
+  The former package-private `validate*` helpers (payment, refund,
+  credit, repayment, bill, transaction, and virtual account) remain in
+  the codebase with their original signatures, but no service method
+  calls them. Outbound requests still bypass all field validation;
+  retaining the definitions only avoids breaking in-package references.
+- **`DIGITAL_GOODS` / `DINE_OUT` SKU `quantity` is required on
+  `/auth`, `/capture`, and `/reAuth`.** It remains optional on
+  `/payment-plan`. The field already existed as
+  `payment.SkuInfo.Quantity`; this is a documentation/requiredness
+  alignment with no wire-type change.
+- **Refund `subOrders[].merchantId` is optional for every single
+  sub-order scenario** (`GRAB_FOOD`, `TRANSPORT`, `DIGITAL_GOODS`,
+  `DINE_OUT`, `EXPRESS`). When sent for those scenarios it is not
+  validated and is echoed in the refund result. `GRAB_MART` still
+  requires a matching `merchantId`.
+- **Order-level `periodType` is the only tenor source.**
+  `subOrders[].periodType` is optional; on `/auth`, `/capture`, and
+  `/reAuth`, a value that differs from the order-level `periodType` is
+  rejected by the gateway with `PARAMS_WRONG`. The SDK continues to
+  transmit the field verbatim and does not perform this comparison.
+- **`/credit-information` `ocrResult` fields are optional.** `ocrGender`,
+  `ocrReligion`, `ocrMaritalStatus`, `ocrProvince`, `ocrCity`,
+  `ocrDistrict`, `manuallyRt`, `manuallyRw`, and `jobType` no longer
+  have to be present; format checks still apply when a value is sent.
+- **Credit financial-information enums updated to the values Grab
+  uploads** (`manuallyEducation`, `monthlyIncome`, `jobIndustry`,
+  `jobPosition`, `emergencyContact.relation`); these fields stay plain
+  strings, so no caller change is needed.
+
 ## [0.9.3] — 2026-10-28
 
 Syncs the SDK to the upstream partner white-label `G` spec pinned as

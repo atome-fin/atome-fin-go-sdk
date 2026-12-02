@@ -16,9 +16,8 @@ type PaymentPlanRequest struct {
 	// RequestID is client-side only for idempotency logging; not in the
 	// spec body. Populated by the SDK when empty before the network call.
 	RequestID string `json:"-"`
-	// PeriodType is client-side only. It is inferred from the optional
-	// sub-order periodType when present, then used for partner-side
-	// IDR minimum-amount validation. It is not serialized.
+	// PeriodType is client-side only and retained for source
+	// compatibility. It is not inferred, validated, or serialized.
 	PeriodType int `json:"-"`
 	// ExternalReferenceUID is the partner's user identifier.
 	ExternalReferenceUID string `json:"externalReferenceUid"`
@@ -29,7 +28,8 @@ type PaymentPlanRequest struct {
 	// preferred; it comes from a prior ask response at
 	// data.extendInfo.sessionId.
 	SessionID string `json:"sessionId,omitempty"`
-	// TotalAmount in minor units; Σ(SubOrders[].Amount) must equal.
+	// TotalAmount in minor units. The gateway enforces the
+	// Σ(SubOrders[].Amount) sum rule.
 	TotalAmount atomefin.Amount `json:"totalAmount"`
 	// SubOrders enumerates the cart contents to plan against.
 	SubOrders []PlanSubOrder `json:"subOrders"`
@@ -66,18 +66,18 @@ func (m PaymentPlanMode) IsValid() bool {
 }
 
 // CheckoutExtendInfo is the extendInfo bag on /payment-plan.
-// Per the spec's PaymentPlanExtendInfo, GRAB_MART requires
-// mainOrderExtendInfos (each entry: merchantId + skuInfos);
-// GRAB_FOOD may send partial entries; TRANSPORT omits the array.
+// GRAB_MART, DIGITAL_GOODS, and DINE_OUT require
+// mainOrderExtendInfos; GRAB_FOOD may send partial entries;
+// TRANSPORT and EXPRESS omit the array.
 type CheckoutExtendInfo struct {
 	OrderType            PaymentOrderType      `json:"orderType"`
 	MainOrderExtendInfos []MainOrderExtendInfo `json:"mainOrderExtendInfos,omitempty"`
 }
 
 // PlanSubOrder is one merchant-dimension entry on a plan or pre-check
-// request (spec's PlanMerchantSubOrder). Only MerchantID and Amount
-// are required for GRAB_MART; every field is optional on
-// /payment-precheck (PrecheckMerchantSubOrder).
+// request. On /payment-plan, GRAB_MART and DINE_OUT require MerchantID
+// and Amount; GRAB_FOOD, DIGITAL_GOODS, TRANSPORT, and EXPRESS require
+// only Amount. On /payment-precheck every field is optional.
 type PlanSubOrder struct {
 	SubOrderID         string          `json:"subOrderId,omitempty"`
 	MerchantID         string          `json:"merchantId,omitempty"`
@@ -185,9 +185,6 @@ func (s *Service) PaymentPlan(ctx context.Context, req *PaymentPlanRequest) (*Pa
 	if req.RequestID == "" {
 		req.RequestID = s.c.NewRequestID()
 	}
-	if err := validatePaymentPlanRequest(req); err != nil {
-		return nil, err
-	}
 
 	body, err := atomefin.MarshalSigning(req)
 	if err != nil {
@@ -212,8 +209,13 @@ func (s *Service) PaymentPlan(ctx context.Context, req *PaymentPlanRequest) (*Pa
 	return &out, nil
 }
 
-// validatePaymentPlanRequest mirrors validatePaymentPreCheckRequest
-// — same shape rules, sub-order sum check.
+// ---------- Retained client-side validators ----------
+//
+// These definitions are retained for source compatibility. The SDK no
+// longer invokes them: request fields are transmitted verbatim and the
+// gateway owns every field-level rule. Callers must not rely on these
+// functions for outbound gatekeeping.
+
 func validatePaymentPlanRequest(req *PaymentPlanRequest) error {
 	if req.RequestID == "" {
 		return &atomefin.ValidationError{Field: "requestId", Message: "required"}
